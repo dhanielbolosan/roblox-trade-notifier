@@ -8,12 +8,12 @@ use std::error::Error;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Deserializer, Value};
-use super::rules::{Item, Trend};
+use super::rules::Item;
+use crate::rolimons::{ItemValues, Trend, fetch_item_values, read_trend};
 use crate::web;
 
 const DEALS_PAGE_URL: &str = "https://www.rolimons.com/deals";
 const DEAL_ACTIVITY_URL: &str = "https://api.rolimons.com/market/v2/dealactivity";
-const ITEM_VALUES_URL: &str = "https://api.rolimons.com/items/v2/itemdetails";
 
 const PRICE_CHANGE: u8 = 0;
 const RAP_CHANGE: u8 = 1;
@@ -21,12 +21,6 @@ const BUNDLE: u8 = 2;
 
 const DETAILS_PROJECTED_INDEX: usize = 4;
 const DETAILS_VALUE_INDEX: usize = 5;
-const VALUES_TREND_INDEX: usize = 6;
-
-#[derive(Deserialize)]
-struct ItemValuesResponse {
-    items: HashMap<String, Vec<Value>>,
-}
 
 #[derive(Deserialize)]
 struct ActivityResponse {
@@ -67,10 +61,7 @@ fn read_page_variable<Variable: DeserializeOwned>(
     Ok(variable)
 }
 
-fn read_items(
-    page: &str,
-    values: &HashMap<String, Vec<Value>>,
-) -> Result<HashMap<String, Item>, Box<dyn Error>> {
+fn read_items(page: &str, values: &ItemValues) -> Result<HashMap<String, Item>, Box<dyn Error>> {
     let details: HashMap<String, Vec<Value>> = read_page_variable(page, "item_details")?;
     let listings: HashMap<String, Listing> = read_page_variable(page, "item_activity")?;
 
@@ -80,7 +71,7 @@ fn read_items(
             let item_details = details.get(&item_key)?;
             let trend = values
                 .get(&listing.item_id.to_string())
-                .and_then(|fields| fields.get(VALUES_TREND_INDEX)?.as_i64());
+                .map_or(Trend::Other, |item_values| read_trend(item_values));
 
             let item = Item {
                 id: listing.item_id,
@@ -89,11 +80,7 @@ fn read_items(
                 price: listing.price,
                 rap: listing.rap,
                 value: item_details.get(DETAILS_VALUE_INDEX)?.as_i64(),
-                trend: match trend {
-                    Some(0) => Trend::Lowering,
-                    Some(1) => Trend::Unstable,
-                    _ => Trend::Other,
-                },
+                trend,
                 is_projected: item_details.get(DETAILS_PROJECTED_INDEX)?.as_i64() == Some(1),
                 price_changed_at: listing.changed_at,
                 rap_changed_at: listing.changed_at,
@@ -108,9 +95,9 @@ fn read_items(
 
 pub async fn fetch_items() -> Result<HashMap<String, Item>, Box<dyn Error>> {
     let page = web::fetch(DEALS_PAGE_URL, &[]).await?.text().await?;
-    let values: ItemValuesResponse = web::fetch_json(ITEM_VALUES_URL, &[]).await?;
+    let values = fetch_item_values().await?;
 
-    read_items(&page, &values.items)
+    read_items(&page, &values)
 }
 
 pub async fn fetch_activity() -> Result<Vec<Activity>, Box<dyn Error>> {

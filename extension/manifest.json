@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Roblox trade notifier",
+  "version": "1.0.0",
+  "description": "Shows item values on Roblox and reports trade changes to your notifier.",
+  "icons": { "128": "images/icon.png" },
+  "permissions": ["storage", "alarms"],
+  "host_permissions": [
+    "https://*.roblox.com/*",
+    "https://api.rolimons.com/*",
+    "https://*.workers.dev/*"
+  ],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.roblox.com/*trade*"],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "js": ["pages/read-trade-ids.js"]
+    },
+    {
+      "matches": [
+        "https://*.roblox.com/*trade*",
+        "https://*.roblox.com/*catalog*",
+        "https://*.roblox.com/*bundles*",
+        "https://*.roblox.com/*users/*/profile*",
+        "https://*.roblox.com/*users/*/inventory*"
+      ],
+      "run_at": "document_idle",
+      "css": ["pages/pages.css"],
+      "js": ["pages/start.js"]
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["pages/*", "trade-math.js", "images/*"], "matches": ["https://*.roblox.com/*"] }
+  ]
+}

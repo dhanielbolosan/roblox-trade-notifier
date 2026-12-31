@@ -3,6 +3,9 @@
 //! It can send, edit and delete messages, and waits when Discord says
 //! we're sending too fast. It doesn't know what the messages are about,
 //! so every feature can use it.
+//!
+//! Discord doesn't use HTML. An alert is a list of numbered parts instead:
+//! a box with a color bar, text, a picture and buttons.
 
 use std::error::Error;
 use std::time::Duration;
@@ -17,11 +20,25 @@ const NOT_FOUND: u16 = 404;
 const SILENT_FLAG: u64 = 1 << 12;
 const DEFAULT_RETRY_SECONDS: u64 = 5;
 const MAX_TRIES: usize = 3;
+const USES_COMPONENTS_FLAG: u64 = 1 << 15;
+const ACTION_ROW: u8 = 1;
+const BUTTON: u8 = 2;
+const TEXT: u8 = 10;
+const MEDIA_GALLERY: u8 = 12;
+const CONTAINER: u8 = 17;
+const LINK_STYLE: u8 = 5;
+pub const PICTURE_URL: &str = "attachment://deal.png";
 const FORM_BOUNDARY: &str = "deal-notifier-form-boundary";
 
 #[derive(Deserialize)]
 struct SentMessage {
     id: String,
+}
+
+#[derive(Deserialize)]
+struct Channel {
+    guild_id: String,
+    channel_id: String,
 }
 
 struct Content {
@@ -31,6 +48,32 @@ struct Content {
 
 pub struct Webhook {
     url: String,
+}
+
+pub fn build_buttons(links: &[(&str, String)]) -> Value {
+    let buttons: Vec<Value> = links
+        .iter()
+        .map(|(label, url)| {
+            json!({ "type": BUTTON, "style": LINK_STYLE, "label": label, "url": url })
+        })
+        .collect();
+
+    json!({ "type": ACTION_ROW, "components": buttons })
+}
+
+pub fn build_alert(color: u32, text: &str, links: &[(&str, String)]) -> Value {
+    json!({
+        "flags": USES_COMPONENTS_FLAG,
+        "components": [{
+            "type": CONTAINER,
+            "accent_color": color,
+            "components": [
+                { "type": TEXT, "content": text },
+                { "type": MEDIA_GALLERY, "items": [{ "media": { "url": PICTURE_URL } }] },
+                build_buttons(links),
+            ],
+        }],
+    })
 }
 
 fn build_json(message: &Value) -> Content {
@@ -99,6 +142,15 @@ async fn send_with_retries(
 impl Webhook {
     pub fn new(url: String) -> Webhook {
         Webhook { url }
+    }
+
+    pub async fn fetch_channel_url(&self) -> Result<String, Box<dyn Error>> {
+        let channel: Channel = web::fetch_json(&self.url, &[]).await?;
+
+        Ok(format!(
+            "https://discord.com/channels/{}/{}",
+            channel.guild_id, channel.channel_id
+        ))
     }
 
     fn message_url(&self, message_id: &str) -> String {

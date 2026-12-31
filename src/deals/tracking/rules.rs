@@ -5,13 +5,7 @@
 //! and sorts deals into Rolimon's color tiers.
 
 use crate::deals::deals_settings::{CompareTo, Settings};
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum Trend {
-    Lowering,
-    Unstable,
-    Other,
-}
+use crate::rolimons::Trend;
 
 pub struct Item {
     pub id: u64,

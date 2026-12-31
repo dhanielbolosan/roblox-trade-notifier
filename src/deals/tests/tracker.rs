@@ -1,7 +1,7 @@
 //! Tests for `tracker.rs`. Run them with `cargo test`.
 
 use super::*;
-use crate::deals::tracking::rules::Trend;
+use crate::rolimons::Trend;
 
 fn sent_deal() -> SentDeal {
     SentDeal {

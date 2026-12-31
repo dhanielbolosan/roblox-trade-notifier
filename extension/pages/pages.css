@@ -1,0 +1,8 @@
+.trade-inventory-panel .item-cards > .trade-item-card:has(.item-card-price .notifier-value) {
+  margin-bottom: 6px !important;
+}
+
+.trades-container .robux-line:has(.notifier-value) {
+  display: flow-root;
+  height: auto;
+}

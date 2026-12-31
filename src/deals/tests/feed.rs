@@ -6,10 +6,10 @@ const PAGE: &str = r#"<script>var item_details = {"1:5":["Hat",90,100,"H",1,120,
 var item_activity = {"1:5":["Hat",1000,90,100,1,5],"2:6":["Face",1000,80,100,2,6]};</script>"#;
 
 fn test_items() -> HashMap<String, Item> {
-    let values: ItemValuesResponse =
-        serde_json::from_str(r#"{"items":{"5":["Hat","H",100,120,120,1,0,1,-1,-1,1]}}"#).unwrap();
+    let values: ItemValues =
+        serde_json::from_str(r#"{"5":["Hat","H",100,120,120,1,0,1,-1,-1,1]}"#).unwrap();
 
-    read_items(PAGE, &values.items).unwrap()
+    read_items(PAGE, &values).unwrap()
 }
 
 #[test]

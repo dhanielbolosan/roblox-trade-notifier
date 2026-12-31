@@ -8,7 +8,7 @@ use std::error::Error;
 use std::time::Duration;
 use serde_json::Value;
 use worker::{Date, SqlStorage, console_error, console_log};
-use super::alerts::card::{DealCard, draw_deal_card, format_robux};
+use super::alerts::card::{DealCard, draw_deal_card};
 use super::alerts::message::{DealMessage, DealStatus, build_message};
 use super::FEATURE;
 use super::deals_settings::{Settings, read_budget};
@@ -19,6 +19,7 @@ use super::tracking::tracker::{DealChange, SentDeal, compare_deal, is_sold};
 use crate::bark::{Bark, Notification};
 use crate::database::load_settings;
 use crate::discord::Webhook;
+use crate::picture::format_robux;
 use crate::roblox;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(600);

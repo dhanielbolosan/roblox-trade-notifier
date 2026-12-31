@@ -6,13 +6,13 @@ use std::error::Error;
 use serde_json::{Value, json};
 use worker::SqlStorage;
 use super::FEATURE;
-use super::alerts::card::format_robux;
 use super::deals_settings::{Budget, CompareTo, Settings, read_budget};
 use crate::commands::{
     Reply, build_choice, build_number, build_subcommand, build_text, describe_switch,
     read_subcommand,
 };
 use crate::database::{load_settings, save_settings};
+use crate::picture::format_robux;
 
 const MIN_DEAL_PERCENT: i64 = 1;
 const MAX_DEAL_PERCENT: i64 = 99;

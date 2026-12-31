@@ -1,19 +1,9 @@
-//! Lays out a deal alert the way Discord expects it.
-//!
-//! Discord doesn't use HTML. It takes a list of numbered parts instead:
-//! a box with a color bar, text, a picture and buttons.
+//! Chooses the title, times, color and buttons of a deal alert.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use crate::deals::tracking::rules::{DealTier, Item, deal_tier};
+use crate::discord::build_alert;
 use crate::roblox::build_item_url;
-
-const USES_COMPONENTS_FLAG: u32 = 1 << 15;
-const ACTION_ROW: u8 = 1;
-const BUTTON: u8 = 2;
-const TEXT: u8 = 10;
-const MEDIA_GALLERY: u8 = 12;
-const CONTAINER: u8 = 17;
-const LINK_STYLE: u8 = 5;
 
 const LEGENDARY_COLOR: u32 = 0xdb9e1c;
 const EPIC_COLOR: u32 = 0xac00e6;
@@ -36,10 +26,6 @@ pub struct DealMessage<'item> {
     pub status: DealStatus,
     pub listed_at: i64,
     pub ended_at: Option<i64>,
-}
-
-fn link_button(label: &str, url: &str) -> Value {
-    json!({ "type": BUTTON, "style": LINK_STYLE, "label": label, "url": url })
 }
 
 fn message_color(message: &DealMessage) -> u32 {
@@ -73,27 +59,15 @@ pub fn build_message(message: &DealMessage) -> Value {
         None => format!("-# Listed <t:{listed_at}:R> at <t:{listed_at}:t>"),
     };
 
-    json!({
-            "flags": USES_COMPONENTS_FLAG,
-            "components": [{
-                "type": CONTAINER,
-                "accent_color": message_color(message),
-                "components": [
-                    { "type": TEXT, "content": format!("### {title}\n{time_text}") },
-                    {
-                        "type": MEDIA_GALLERY,
-                        "items": [{
-                            "media": { "url": "attachment://deal.png" }
-                        }]
-                    },
-                    {
-                        "type": ACTION_ROW,
-                        "components": [
-                            link_button("Rolimons", &format!("https://www.rolimons.com/{rolimons_folder}/{item_id}")),
-    link_button("Roblox", &build_item_url(item_id, item.is_bundle))
-                        ]
-                    }
-                ]
-            }]
-        })
+    build_alert(
+        message_color(message),
+        &format!("### {title}\n{time_text}"),
+        &[
+            (
+                "Rolimons",
+                format!("https://www.rolimons.com/{rolimons_folder}/{item_id}"),
+            ),
+            ("Roblox", build_item_url(item_id, item.is_bundle)),
+        ],
+    )
 }

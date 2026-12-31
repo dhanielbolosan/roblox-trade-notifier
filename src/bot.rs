@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use worker::{Method, SqlStorage};
 use crate::commands::Reply;
 use crate::database::{load_settings, save_settings};
-use crate::{deals, web};
+use crate::{deals, extension, trades, web};
 
 const APPLICATIONS_URL: &str = "https://discord.com/api/v10/applications";
 const REGISTERED_COMMANDS: &str = "registered_commands";
@@ -82,6 +82,8 @@ async fn run_feature_command(
 ) -> Result<Reply, Box<dyn Error>> {
     match command["name"].as_str() {
         Some(deals::FEATURE) => deals::run_command(command, database, roblox_cookie).await,
+        Some(trades::FEATURE) => trades::run_command(command, database),
+        Some(extension::FEATURE) => extension::run_command(command, database),
         _ => Err("Unknown command".into()),
     }
 }
@@ -117,7 +119,11 @@ pub async fn register_commands(
     database: &SqlStorage,
     bot_token: &str,
 ) -> Result<(), Box<dyn Error>> {
-    let commands = json!([deals::build_command()]);
+    let commands = json!([
+        deals::build_command(),
+        trades::build_command(),
+        extension::build_command(),
+    ]);
     let registered_commands: Value = load_settings(database, REGISTERED_COMMANDS)?;
     if commands == registered_commands {
         return Ok(());

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="440" viewBox="0 0 400 440" font-family="Noto Sans" font-weight="700" fill="#f2f3f5">
+  <defs>
+    <clipPath id="card"><rect width="400" height="440" rx="8"/></clipPath>
+    <clipPath id="circle"><circle cx="27" cy="25" r="15"/></clipPath>
+    <g id="robux">
+      <path d="M32 4 56 18v28L32 60 8 46V18Z" fill="none" stroke="#7ee2a8" stroke-width="6" stroke-linejoin="round"/>
+      <path fill="#7ee2a8" fill-rule="evenodd" d="M32 15 47 23.500v17L32 49 17 40.500v-17ZM26 26v12h12V26Z"/>
+    </g>
+    <path id="rolimons" fill="#0084dd" d="M59.92 23.34 15.16 2v19.21l5.77-2.75 10.23 4.87-16 7.63V46.1L48.53 62 28.05 38.55l31.87-15.2Z"/>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="400" height="440" fill="#1e1f22"/>
+    <rect width="400" height="50" fill="#18191c"/>
+    <circle cx="27" cy="25" r="15" fill="#3a3c42"/>
+    <image x="12" y="10" width="30" height="30" xlink:href="headshot" clip-path="url(#circle)"/>
+    <text x="52" y="30" font-size="15">@{username}</text>
+    <rect x="304" y="14" width="84" height="22" rx="11" fill="{label_color}"/>
+    <text x="346" y="29" font-size="12" text-anchor="middle" fill="#ffffff">{label}</text>
+
+    {give}
+    <rect y="224" width="400" height="1" fill="#2b2d31"/>
+    {get}
+
+    <rect y="399" width="400" height="41" fill="#18191c"/>
+    <text x="12" y="424" font-size="13" font-weight="400" fill="#949ba4">Value change</text>
+    <text x="388" y="425" font-size="15" text-anchor="end" fill="{gain_color}">{gain}</text>
+  </g>
+</svg>

@@ -29,6 +29,10 @@ pub const CREATE_TABLES: &str = "
         listed_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS trade_phone_alerts (
+        trade_id TEXT PRIMARY KEY
+    );
+
     CREATE TABLE IF NOT EXISTS settings (
         feature TEXT PRIMARY KEY,
         options TEXT NOT NULL
