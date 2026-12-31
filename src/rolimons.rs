@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::error::Error;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use crate::web;
 
@@ -11,7 +11,7 @@ const TREND_INDEX: usize = 6;
 
 pub type ItemValues = HashMap<String, Vec<Value>>;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Trend {
     Lowering,
     Unstable,

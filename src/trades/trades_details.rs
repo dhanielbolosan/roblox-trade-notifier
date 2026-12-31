@@ -46,11 +46,11 @@ impl ReceivedItem {
 }
 
 impl TradeDetails {
-    pub fn split_offers(self, partner_id: u64) -> (ReceivedOffer, ReceivedOffer) {
+    pub fn offers(&self, partner_id: u64) -> (&ReceivedOffer, &ReceivedOffer) {
         if self.participant_a_offer.user.id == partner_id {
-            (self.participant_b_offer, self.participant_a_offer)
+            (&self.participant_b_offer, &self.participant_a_offer)
         } else {
-            (self.participant_a_offer, self.participant_b_offer)
+            (&self.participant_a_offer, &self.participant_b_offer)
         }
     }
 }

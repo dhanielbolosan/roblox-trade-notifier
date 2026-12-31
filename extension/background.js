@@ -7,6 +7,7 @@ import {
   readEnding,
   watchTrades,
 } from "./trade-changes.js";
+import { findNewSales, readSale } from "./sales.js";
 
 const CHECK_ALARM = "check";
 const CHECK_INTERVAL_MINUTES = 0.5;
@@ -14,7 +15,9 @@ const SETTINGS_MAX_AGE_MILLISECONDS = 50 * 1000;
 const ITEM_VALUES_MAX_AGE_MILLISECONDS = 5 * 60 * 1000;
 const ITEM_VALUES_URL = "https://api.rolimons.com/items/v3/itemdetails";
 const SIGNED_IN_USER_URL = "https://users.roblox.com/v1/users/authenticated";
+const MAX_REPORTED_SALES = 50;
 const TRADES_URL = "https://trades.roblox.com";
+const SALES_URL = "https://economy.roblox.com/v2/users";
 const AUTHORIZATION = { Authorization: `Bearer ${EXTENSION_KEY}` };
 
 async function fetchJson(url, options) {
@@ -43,14 +46,18 @@ async function refresh(name, maxAge, url, options) {
   await chrome.storage.local.set({ [name]: answer, [timeName]: Date.now() });
 }
 
-async function sendAlert(alert, tradeId, partnerId, expiration) {
-  const details = await fetchFromRoblox(`${TRADES_URL}/v2/trades/${tradeId}`);
-  const response = await fetch(NOTIFIER_URL, {
+async function report(url, message) {
+  const response = await fetch(url, {
     method: "POST",
     headers: { ...AUTHORIZATION, "Content-Type": "application/json" },
-    body: JSON.stringify({ alert, tradeId: Number(tradeId), partnerId, expiration, details }),
+    body: JSON.stringify(message),
   });
   if (!response.ok) throw new Error(`The notifier answered ${response.status}`);
+}
+
+async function sendAlert(alert, tradeId, partnerId, expiration) {
+  const details = await fetchFromRoblox(`${TRADES_URL}/v2/trades/${tradeId}`);
+  await report(NOTIFIER_URL, { alert, tradeId: Number(tradeId), partnerId, expiration, details });
 }
 
 async function checkEndedTrade(tradeId, watchedTrades, closedTrades) {
@@ -76,8 +83,19 @@ async function checkNewTrade(trade, watchedTrades) {
   delete watchedTrades[counteredTradeId];
 }
 
-async function checkTrades() {
-  const { id: userId } = await fetchFromRoblox(SIGNED_IN_USER_URL);
+async function checkSales(userId) {
+  const url = `${SALES_URL}/${userId}/transactions?transactionType=Sale&limit=25`;
+  const { data: sales } = await fetchFromRoblox(url);
+  const { reportedSaleTimes = [] } = await chrome.storage.local.get("reportedSaleTimes");
+
+  for (const sale of findNewSales(sales, reportedSaleTimes, Date.now())) {
+    await report(`${NOTIFIER_URL}/sales`, readSale(sale));
+    reportedSaleTimes.push(sale.created);
+    await chrome.storage.local.set({ reportedSaleTimes: reportedSaleTimes.slice(-MAX_REPORTED_SALES) });
+  }
+}
+
+async function checkTrades(userId) {
   const inboundTrades = await fetchTrades("inbound");
   const outboundTrades = await fetchTrades("outbound");
 
@@ -116,11 +134,15 @@ async function checkEverything() {
   }
 
   const { settings } = await chrome.storage.local.get("settings");
+  const { id: userId } = await fetchFromRoblox(SIGNED_IN_USER_URL);
+  if (settings?.isCheckingSales) {
+    await checkSales(userId).catch((error) => console.warn("Couldn't check sales:", error.message));
+  }
   if (settings?.isCheckingTrades === false) {
     await chrome.storage.local.remove("watched");
     return;
   }
-  await checkTrades();
+  await checkTrades(userId);
 }
 
 let isChecking = false;
@@ -128,7 +150,7 @@ async function check() {
   if (isChecking) return;
 
   isChecking = true;
-  await checkEverything().catch((error) => console.warn("Couldn't check trades:", error.message));
+  await checkEverything().catch((error) => console.warn("Couldn't check Roblox:", error.message));
   isChecking = false;
 }
 

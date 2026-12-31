@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use worker::{Method, SqlStorage};
 use crate::commands::Reply;
 use crate::database::{load_settings, save_settings};
-use crate::{deals, extension, trades, web};
+use crate::rolimons::ItemValues;
+use crate::{deals, extension, items, trades, web};
 
 const APPLICATIONS_URL: &str = "https://discord.com/api/v10/applications";
 const REGISTERED_COMMANDS: &str = "registered_commands";
@@ -20,6 +21,8 @@ const ERROR_COLOR: u32 = 0xf23f43;
 const PING: u64 = 1;
 const PONG: u64 = 1;
 const MESSAGE: u64 = 4;
+const SEARCH: u64 = 4;
+const SUGGESTIONS: u64 = 8;
 const PRIVATE_FLAG: u64 = 1 << 6;
 
 #[derive(Deserialize)]
@@ -79,13 +82,30 @@ async fn run_feature_command(
     command: &Value,
     database: &SqlStorage,
     roblox_cookie: Option<&str>,
+    item_values: &ItemValues,
 ) -> Result<Reply, Box<dyn Error>> {
     match command["name"].as_str() {
         Some(deals::FEATURE) => deals::run_command(command, database, roblox_cookie).await,
         Some(trades::FEATURE) => trades::run_command(command, database),
+        Some(items::FEATURE) => items::run_command(command, database, item_values),
         Some(extension::FEATURE) => extension::run_command(command, database),
         _ => Err("Unknown command".into()),
     }
+}
+
+fn suggest(
+    interaction: &Value,
+    owner_id: &str,
+    database: &SqlStorage,
+    item_values: &ItemValues,
+) -> Value {
+    let suggestions = if is_owner(interaction, owner_id) {
+        items::suggest_items(&interaction["data"], database, item_values).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    json!({ "type": SUGGESTIONS, "data": { "choices": suggestions } })
 }
 
 pub async fn answer(
@@ -93,9 +113,14 @@ pub async fn answer(
     owner_id: &str,
     database: &SqlStorage,
     roblox_cookie: Option<&str>,
+    item_values: &ItemValues,
 ) -> Value {
+    if interaction["type"] == SEARCH {
+        return suggest(interaction, owner_id, database, item_values);
+    }
+
     let reply = if is_owner(interaction, owner_id) {
-        run_feature_command(&interaction["data"], database, roblox_cookie)
+        run_feature_command(&interaction["data"], database, roblox_cookie, item_values)
             .await
             .unwrap_or_else(|error| error_reply(&error.to_string()))
     } else {
@@ -122,6 +147,7 @@ pub async fn register_commands(
     let commands = json!([
         deals::build_command(),
         trades::build_command(),
+        items::build_command(),
         extension::build_command(),
     ]);
     let registered_commands: Value = load_settings(database, REGISTERED_COMMANDS)?;

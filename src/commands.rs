@@ -38,6 +38,16 @@ pub fn build_text(name: &str, description: &str) -> Value {
     json!({ "type": TEXT, "name": name, "description": description, "required": false })
 }
 
+pub fn build_search(name: &str, description: &str, is_required: bool) -> Value {
+    json!({
+        "type": TEXT,
+        "name": name,
+        "description": description,
+        "required": is_required,
+        "autocomplete": true,
+    })
+}
+
 pub fn build_number(
     name: &str,
     description: &str,

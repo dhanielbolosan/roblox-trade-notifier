@@ -20,11 +20,11 @@ fn read_offers(partner_id: u64) -> (Offer, Offer) {
         r#"{"5":["Hat","H",900,1000,1000,1,0,1,-1,-1,1],"6":["Face","",300,-1,400,-1,-1,-1,-1,-1,1]}"#,
     )
     .unwrap();
-    let (give, get) = details.split_offers(partner_id);
+    let (give, get) = details.offers(partner_id);
 
     (
-        Offer::read(&give, &values, give.robux).unwrap(),
-        Offer::read(&get, &values, robux_after_tax(get.robux)).unwrap(),
+        Offer::read(give, &values, give.robux).unwrap(),
+        Offer::read(get, &values, robux_after_tax(get.robux)).unwrap(),
     )
 }
 

@@ -28,6 +28,31 @@ pub struct TradeReport {
     details: TradeDetails,
 }
 
+impl TradeReport {
+    pub fn is_completed(&self) -> bool {
+        self.alert == TradeAlert::Completed
+    }
+
+    pub fn given_names(&self) -> Vec<String> {
+        let (give, _) = self.details.offers(self.partner_id);
+
+        give.items
+            .iter()
+            .map(|item| item.item_name.clone())
+            .collect()
+    }
+
+    pub fn received_item_ids(&self) -> Vec<u64> {
+        let (_, get) = self.details.offers(self.partner_id);
+
+        get.items
+            .iter()
+            .filter(|item| !item.is_bundle())
+            .filter_map(|item| item.item_target.target_id.parse().ok())
+            .collect()
+    }
+}
+
 pub struct Notifier<'database> {
     store: TradeStore<'database>,
     webhook: Webhook,
@@ -99,10 +124,10 @@ impl Notifier<'_> {
             .map(|expiration| Date::new(DateInit::String(expiration)).as_millis() / 1000);
 
         let values = fetch_item_values().await?;
-        let (give, get) = report.details.split_offers(partner_id);
+        let (give, get) = report.details.offers(partner_id);
         let username = get.user.name.clone();
-        let give = Offer::read(&give, &values, give.robux).ok_or("Roblox sent an unknown item")?;
-        let get = Offer::read(&get, &values, robux_after_tax(get.robux))
+        let give = Offer::read(give, &values, give.robux).ok_or("Roblox sent an unknown item")?;
+        let get = Offer::read(get, &values, robux_after_tax(get.robux))
             .ok_or("Roblox sent an unknown item")?;
         let message = TradeMessage {
             alert,

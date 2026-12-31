@@ -3,8 +3,8 @@
 //! Cloudflare starts it in four ways:
 //! - An alarm goes off every few seconds and checks for deals.
 //! - Discord sends a web request when you use a command.
-//! - The browser extension sends a web request when a trade changes.
-//! - A timer runs every minute and restarts the alarm if it ever stopped.
+//! - The browser extension sends a web request when a trade changes or an item sells.
+//! - A timer runs every minute. It checks your items and restarts a stopped alarm.
 //!
 //! While deals are off, the alarm stays stopped.
 //!
@@ -21,6 +21,7 @@ mod database;
 mod deals;
 mod discord;
 mod extension;
+mod items;
 mod picture;
 mod roblox;
 mod rolimons;
@@ -29,6 +30,7 @@ mod web;
 
 use std::cell::RefCell;
 use std::error::Error;
+use std::rc::Rc;
 use std::time::Duration;
 use serde_json::{Value, json};
 use worker::{
@@ -37,6 +39,7 @@ use worker::{
 };
 use bark::Bark;
 use discord::Webhook;
+use rolimons::{ItemValues, fetch_item_values};
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
 const ERROR_WAIT: Duration = Duration::from_secs(30);
@@ -44,7 +47,9 @@ const NOTIFIER_NAME: &str = "main";
 const COMMAND_URL: &str = "https://notifier/command";
 const EXTENSION_SETTINGS_URL: &str = "https://notifier/extension-settings";
 const TRADE_ALERT_URL: &str = "https://notifier/trade-alert";
+const SALE_ALERT_URL: &str = "https://notifier/sale-alert";
 const EXTENSION_PATH: &str = "/extension";
+const SALES_PATH: &str = "/extension/sales";
 const WAKE_UP_URL: &str = "https://notifier/wake-up";
 
 #[durable_object]
@@ -52,6 +57,7 @@ pub struct TradeNotifier {
     state: State,
     env: Env,
     deals: RefCell<Option<deals::Notifier>>,
+    item_values: RefCell<Rc<ItemValues>>,
 }
 
 fn find_notifier(env: &Env) -> worker::Result<Stub> {
@@ -84,8 +90,7 @@ impl TradeNotifier {
 
     async fn start_deals(&self) -> Result<deals::Notifier, Box<dyn Error>> {
         let database = self.open_database()?;
-        let webhook = Webhook::new(self.env.secret("DISCORD_WEBHOOK_URL")?.to_string());
-        let bark = Bark::new(self.env.secret("BARK_DEVICE_KEY")?.to_string());
+        let (webhook, bark) = self.build_senders()?;
         let roblox_cookie = read_roblox_cookie(&self.env);
 
         deals::Notifier::new(database, webhook, bark, roblox_cookie).await
@@ -104,11 +109,33 @@ impl TradeNotifier {
         result
     }
 
+    async fn load_item_values(&self) -> Result<Rc<ItemValues>, Box<dyn Error>> {
+        // Every check refreshes these, so they're only fetched right after a restart.
+        if self.item_values.borrow().is_empty() {
+            let item_values = fetch_item_values().await?;
+            self.item_values.replace(Rc::new(item_values));
+        }
+
+        Ok(self.item_values.borrow().clone())
+    }
+
     async fn answer_command(&self, interaction: &Value) -> worker::Result<Response> {
         let database = self.open_database()?;
         let owner_id = self.env.secret("DISCORD_OWNER_ID")?.to_string();
         let roblox_cookie = read_roblox_cookie(&self.env);
-        let answer = bot::answer(interaction, &owner_id, &database, roblox_cookie.as_deref()).await;
+        let item_values = if interaction["data"]["name"] == items::FEATURE {
+            self.load_item_values().await.unwrap_or_default()
+        } else {
+            Rc::default()
+        };
+        let answer = bot::answer(
+            interaction,
+            &owner_id,
+            &database,
+            roblox_cookie.as_deref(),
+            &item_values,
+        )
+        .await;
 
         Response::from_json(&answer)
     }
@@ -122,25 +149,60 @@ impl TradeNotifier {
         Ok(is_enabled)
     }
 
+    fn build_senders(&self) -> worker::Result<(Webhook, Bark)> {
+        let webhook = Webhook::new(self.env.secret("DISCORD_WEBHOOK_URL")?.to_string());
+        let bark = Bark::new(self.env.secret("BARK_DEVICE_KEY")?.to_string());
+
+        Ok((webhook, bark))
+    }
+
     async fn send_trade_alert(&self, report: trades::TradeReport) -> Result<(), Box<dyn Error>> {
         let database = self.open_database()?;
+        if report.is_completed() {
+            items::note_trade(
+                &database,
+                &report.given_names(),
+                &report.received_item_ids(),
+            )?;
+        }
         if !trades::is_enabled(&database)? {
             return Ok(());
         }
 
-        let webhook = Webhook::new(self.env.secret("DISCORD_WEBHOOK_URL")?.to_string());
-        let bark = Bark::new(self.env.secret("BARK_DEVICE_KEY")?.to_string());
+        let (webhook, bark) = self.build_senders()?;
 
         trades::Notifier::new(&database, webhook, bark)
             .send_alert(report)
             .await
     }
 
-    async fn answer_trade_alert(&self, report: trades::TradeReport) -> worker::Result<Response> {
-        match self.send_trade_alert(report).await {
+    async fn send_sale_alert(&self, sale: items::SaleReport) -> Result<(), Box<dyn Error>> {
+        let database = self.open_database()?;
+        let (webhook, bark) = self.build_senders()?;
+
+        items::Notifier::new(&database, webhook, bark)
+            .send_sale(sale)
+            .await
+    }
+
+    async fn check_items(&self) -> Result<(), Box<dyn Error>> {
+        let database = self.open_database()?;
+        let (webhook, bark) = self.build_senders()?;
+        let user_id = self.env.secret("ROBLOX_USER_ID")?.to_string();
+
+        let item_values = items::Notifier::new(&database, webhook, bark)
+            .check(&user_id)
+            .await?;
+        self.item_values.replace(Rc::new(item_values));
+
+        Ok(())
+    }
+
+    fn answer_alert(&self, result: Result<(), Box<dyn Error>>) -> worker::Result<Response> {
+        match result {
             Ok(()) => Response::ok("Sent"),
             Err(error) => {
-                console_error!("Couldn't send a trade alert: {error}");
+                console_error!("Couldn't send an alert: {error}");
                 Response::error("Couldn't send it", 500)
             }
         }
@@ -151,6 +213,7 @@ impl TradeNotifier {
 
         Ok(json!({
             "isCheckingTrades": trades::is_enabled(&database)?,
+            "isCheckingSales": items::is_enabled(&database)?,
             "hiddenParts": extension::load_hidden_parts(&database)?,
         }))
     }
@@ -180,6 +243,9 @@ impl TradeNotifier {
     }
 
     async fn wake_up(&self) -> worker::Result<Response> {
+        if let Err(error) = self.check_items().await {
+            console_error!("Couldn't check your items: {error}");
+        }
         self.restart_alarm()
             .await
             .map_err(|error| worker::Error::RustError(error.to_string()))?;
@@ -194,13 +260,17 @@ impl DurableObject for TradeNotifier {
             state,
             env,
             deals: RefCell::new(None),
+            item_values: RefCell::default(),
         }
     }
 
     async fn fetch(&self, mut request: Request) -> worker::Result<Response> {
         match request.url()?.as_str() {
             COMMAND_URL => self.answer_command(&request.json().await?).await,
-            TRADE_ALERT_URL => self.answer_trade_alert(request.json().await?).await,
+            TRADE_ALERT_URL => {
+                self.answer_alert(self.send_trade_alert(request.json().await?).await)
+            }
+            SALE_ALERT_URL => self.answer_alert(self.send_sale_alert(request.json().await?).await),
             EXTENSION_SETTINGS_URL => self.answer_extension_settings(),
             _ => self.wake_up().await,
         }
@@ -233,7 +303,12 @@ async fn answer_extension(mut request: Request, env: &Env) -> worker::Result<Res
         return notifier.fetch_with_str(EXTENSION_SETTINGS_URL).await;
     }
 
-    let report = build_post(TRADE_ALERT_URL, request.text().await?)?;
+    let alert_url = if request.path() == SALES_PATH {
+        SALE_ALERT_URL
+    } else {
+        TRADE_ALERT_URL
+    };
+    let report = build_post(alert_url, request.text().await?)?;
 
     notifier.fetch_with_request(report).await
 }
@@ -244,7 +319,7 @@ async fn answer_request(
     env: Env,
     _context: Context,
 ) -> worker::Result<Response> {
-    if request.path() == EXTENSION_PATH {
+    if [EXTENSION_PATH, SALES_PATH].contains(&request.path().as_str()) {
         return answer_extension(request, &env).await;
     }
     if request.method() != Method::Post || request.path() != "/discord" {
