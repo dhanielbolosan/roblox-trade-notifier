@@ -2,7 +2,7 @@
 //!
 //! Cloudflare starts it in four ways:
 //! - An alarm goes off every few seconds and checks for deals.
-//! - Discord sends a web request when you use a command.
+//! - Discord sends a web request when you use the menu.
 //! - The browser extension sends a web request when a trade changes or an item sells.
 //! - A timer runs every minute. It checks your items and restarts a stopped alarm.
 //!
@@ -16,12 +16,12 @@
 
 mod bark;
 mod bot;
-mod commands;
 mod database;
 mod deals;
 mod discord;
 mod extension;
 mod items;
+mod menu;
 mod picture;
 mod roblox;
 mod rolimons;
@@ -123,11 +123,7 @@ impl TradeNotifier {
         let database = self.open_database()?;
         let owner_id = self.env.secret("DISCORD_OWNER_ID")?.to_string();
         let roblox_cookie = read_roblox_cookie(&self.env);
-        let item_values = if interaction["data"]["name"] == items::FEATURE {
-            self.load_item_values().await.unwrap_or_default()
-        } else {
-            Rc::default()
-        };
+        let item_values = self.load_item_values().await.unwrap_or_default();
         let answer = bot::answer(
             interaction,
             &owner_id,

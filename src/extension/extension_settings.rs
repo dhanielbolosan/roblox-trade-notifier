@@ -33,13 +33,6 @@ impl Settings {
             .iter()
             .any(|hidden_part| hidden_part == part)
     }
-
-    pub fn switch(&mut self, part: &str, is_shown: bool) {
-        self.hidden_parts.retain(|hidden_part| hidden_part != part);
-        if !is_shown {
-            self.hidden_parts.push(part.to_string());
-        }
-    }
 }
 
 pub fn load_hidden_parts(database: &SqlStorage) -> Result<Vec<String>, Box<dyn Error>> {

@@ -11,7 +11,7 @@ use super::items_message::{build_message, build_rolimons_url};
 use super::items_settings::Settings;
 use super::items_snapshot::{ItemAlert, Snapshot};
 use crate::bark::{Bark, Notification};
-use crate::database::load_settings;
+use crate::database::{load_settings, save_settings};
 use crate::discord::Webhook;
 use crate::roblox;
 use crate::rolimons::{ItemValues, fetch_item_values};
@@ -97,13 +97,15 @@ impl Notifier<'_> {
 
         // It's loaded again because a sale could be reported during the requests.
         let mut snapshot = Snapshot::load(self.database)?;
-        let settings: Settings = load_settings(self.database, FEATURE)?;
+        let mut settings: Settings = load_settings(self.database, FEATURE)?;
         let now = (Date::now().as_millis() / 1000) as i64;
         snapshot
             .received_item_ids
             .retain(|item_id| !old_snapshot.received_item_ids.contains(item_id));
         snapshot.update(copies, &values, &settings, now);
+        settings.forget_old_mutes(&snapshot);
         snapshot.save(self.database)?;
+        save_settings(self.database, FEATURE, &settings)?;
         self.send_waiting_alerts().await?;
 
         Ok(values)

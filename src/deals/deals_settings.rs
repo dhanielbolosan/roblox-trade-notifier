@@ -1,6 +1,6 @@
 //! Your options for deal alerts, saved in the database.
 //!
-//! The `/deals` commands change them. The defaults below are used until then.
+//! The menu changes them. The defaults below are used until then.
 
 use std::error::Error;
 use serde::{Deserialize, Serialize};

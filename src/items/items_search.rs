@@ -1,128 +1,57 @@
-//! Finds items by name, by Rolimon's short name like PV, or by ID.
+//! Finds items by name or by Rolimon's short name, like PV.
 
-use std::collections::BTreeMap;
-use std::error::Error;
-use serde_json::{Value, json};
-use super::items_settings::Settings;
-use super::items_snapshot::Snapshot;
+use serde_json::Value;
 use crate::rolimons::ItemValues;
 
 const NAME_INDEX: usize = 0;
 const SHORT_NAME_INDEX: usize = 1;
-const MAX_SUGGESTIONS: usize = 25;
 
-pub struct KnownItem {
-    pub id: u64,
-    pub name: String,
-    short_name: String,
-}
-
-fn read_text(values: &ItemValues, item_id: &str, index: usize) -> String {
-    values
-        .get(item_id)
-        .and_then(|item_values| item_values.get(index)?.as_str())
+fn read_text(item_values: &[Value], index: usize) -> &str {
+    item_values
+        .get(index)
+        .and_then(Value::as_str)
         .unwrap_or_default()
-        .to_string()
 }
 
-fn build_item(id: u64, name: &str, values: &ItemValues) -> KnownItem {
-    KnownItem {
-        id,
-        name: name.to_string(),
-        short_name: read_text(values, &id.to_string(), SHORT_NAME_INDEX),
-    }
+pub fn read_name(values: &ItemValues, item_id: u64) -> Option<&str> {
+    let item_values = values.get(&item_id.to_string())?;
+
+    Some(read_text(item_values, NAME_INDEX))
 }
 
-pub fn list_all(values: &ItemValues) -> Vec<KnownItem> {
+fn find_items(values: &ItemValues, is_match: impl Fn(&str, &str) -> bool) -> Vec<(u64, String)> {
     values
-        .keys()
-        .filter_map(|item_id| {
-            let name = read_text(values, item_id, NAME_INDEX);
-            Some(build_item(item_id.parse().ok()?, &name, values))
+        .iter()
+        .filter_map(|(item_id, item_values)| {
+            let name = read_text(item_values, NAME_INDEX);
+            let short_name = read_text(item_values, SHORT_NAME_INDEX);
+            if !is_match(&name.to_lowercase(), &short_name.to_lowercase()) {
+                return None;
+            }
+
+            Some((item_id.parse().ok()?, name.to_string()))
         })
         .collect()
 }
 
-pub fn list_tracked(settings: &Settings, values: &ItemValues) -> Vec<KnownItem> {
-    settings
-        .tracked_items
-        .iter()
-        .map(|(item_id, name)| build_item(*item_id, name, values))
-        .collect()
-}
-
-pub fn list_watched(
-    snapshot: &Snapshot,
-    settings: &Settings,
-    values: &ItemValues,
-) -> Vec<KnownItem> {
-    let mut names: BTreeMap<u64, &String> = BTreeMap::new();
-    names.extend(settings.tracked_items.iter().map(|(id, name)| (*id, name)));
-    names.extend(
-        snapshot
-            .copies
-            .iter()
-            .map(|copy| (copy.item_id, &copy.name)),
-    );
-
-    names
-        .into_iter()
-        .map(|(item_id, name)| build_item(item_id, name, values))
-        .collect()
-}
-
-pub fn find_item<'items>(
-    items: &'items [KnownItem],
-    search: &str,
-) -> Result<&'items KnownItem, Box<dyn Error>> {
+pub fn find_matches(values: &ItemValues, search: &str) -> Vec<(u64, String)> {
     let search = search.trim().to_lowercase();
-    // A picked suggestion arrives as an ID. Typed text arrives as it is.
-    let is_exact = |item: &&KnownItem| {
-        item.id.to_string() == search
-            || item.short_name.to_lowercase() == search
-            || item.name.to_lowercase() == search
-    };
-    let is_similar = |item: &&KnownItem| item.name.to_lowercase().contains(&search);
+    if search.is_empty() {
+        return Vec::new();
+    }
 
-    let mut matches: Vec<&KnownItem> = items.iter().filter(is_exact).collect();
+    let mut matches = find_items(values, |name, short_name| {
+        name == search || short_name == search
+    });
     if matches.is_empty() {
-        matches = items.iter().filter(is_similar).collect();
+        matches = find_items(values, |name, _| name.contains(&search));
     }
-
-    match matches.as_slice() {
-        [item] => Ok(item),
-        [] => Err(format!("No item matches \"{search}\"").into()),
-        _ => Err("More than one item matches, so pick one from the list".into()),
-    }
-}
-
-pub fn build_suggestions(mut items: Vec<KnownItem>, search: &str) -> Vec<Value> {
-    let search = search.trim().to_lowercase();
-    items.retain(|item| {
-        item.name.to_lowercase().contains(&search)
-            || item.short_name.to_lowercase().starts_with(&search)
-    });
-    items.sort_by_cached_key(|item| {
-        let name = item.name.to_lowercase();
-        (
-            item.short_name.to_lowercase() != search,
-            !name.starts_with(&search),
-            name,
-        )
+    matches.sort_by_cached_key(|(_, name)| {
+        let name = name.to_lowercase();
+        (!name.starts_with(&search), name)
     });
 
-    items
-        .iter()
-        .take(MAX_SUGGESTIONS)
-        .map(|item| {
-            let label = if item.short_name.is_empty() {
-                item.name.clone()
-            } else {
-                format!("{} ({})", item.name, item.short_name)
-            };
-            json!({ "name": label, "value": item.id.to_string() })
-        })
-        .collect()
+    matches
 }
 
 #[cfg(test)]

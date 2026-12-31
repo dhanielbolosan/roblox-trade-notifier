@@ -3,6 +3,9 @@
 //! Roblox's list is always up to date but leaves out items on hold.
 //! Rolimon's list has those but can be hours old. So items missing from
 //! Roblox's list are looked up one by one.
+//!
+//! Limited faces were turned into heads. Trading the head away leaves the old
+//! face in your inventory, so a face only counts if Rolimon's lists it too.
 
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
@@ -11,6 +14,8 @@ use super::items_snapshot::{ItemCopy, Snapshot};
 use crate::web;
 
 const INVENTORY_URL: &str = "https://inventory.roblox.com/v1/users";
+const ANY_TYPE: &str = "";
+const FACE_TYPE: &str = "Face";
 const PLAYER_ITEMS_URL: &str = "https://api.rolimons.com/players/v1/playerassets";
 
 #[derive(Deserialize)]
@@ -42,19 +47,22 @@ struct OwnedItem {
     instance_id: u64,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PlayerItems {
     player_assets: HashMap<u64, Vec<u64>>,
 }
 
-async fn fetch_listed_copies(user_id: &str) -> Result<Vec<ItemCopy>, Box<dyn Error>> {
+async fn fetch_listed_copies(
+    user_id: &str,
+    asset_type: &str,
+) -> Result<Vec<ItemCopy>, Box<dyn Error>> {
     let mut copies = Vec::new();
     let mut cursor = String::new();
 
     loop {
         let url = format!(
-            "{INVENTORY_URL}/{user_id}/assets/collectibles?limit=100&sortOrder=Desc&cursor={cursor}"
+            "{INVENTORY_URL}/{user_id}/assets/collectibles?assetType={asset_type}&limit=100&sortOrder=Desc&cursor={cursor}"
         );
         let page: InventoryPage = web::fetch_json(&url, &[]).await?;
         copies.extend(page.data.into_iter().map(|collectible| ItemCopy {
@@ -112,15 +120,30 @@ fn find_unlisted_items(
         .collect()
 }
 
+fn remove_leftover_faces(
+    copies: &mut Vec<ItemCopy>,
+    faces: &[ItemCopy],
+    player_items: &PlayerItems,
+) {
+    copies.retain(|copy| {
+        let is_face = faces.iter().any(|face| face.id == copy.id);
+        let is_on_rolimons = player_items
+            .player_assets
+            .get(&copy.item_id)
+            .is_some_and(|copy_ids| copy_ids.contains(&copy.id));
+
+        !is_face || is_on_rolimons
+    });
+}
+
 pub async fn fetch_copies(
     user_id: &str,
     snapshot: &Snapshot,
 ) -> Result<Vec<ItemCopy>, Box<dyn Error>> {
-    let mut copies = fetch_listed_copies(user_id).await?;
-    // Rolimon's only helps find items on hold, so the check goes on without it.
-    let player_items: PlayerItems = web::fetch_json(&format!("{PLAYER_ITEMS_URL}/{user_id}"), &[])
-        .await
-        .unwrap_or_default();
+    let mut copies = fetch_listed_copies(user_id, ANY_TYPE).await?;
+    let faces = fetch_listed_copies(user_id, FACE_TYPE).await?;
+    let player_items: PlayerItems =
+        web::fetch_json(&format!("{PLAYER_ITEMS_URL}/{user_id}"), &[]).await?;
 
     for item_id in find_unlisted_items(&copies, snapshot, &player_items) {
         for item_copy in fetch_item_copies(user_id, item_id).await? {
@@ -129,6 +152,7 @@ pub async fn fetch_copies(
             }
         }
     }
+    remove_leftover_faces(&mut copies, &faces, &player_items);
 
     Ok(copies)
 }

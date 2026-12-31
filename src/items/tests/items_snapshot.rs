@@ -158,3 +158,19 @@ fn a_tracked_item_alerts_without_being_owned() {
     snapshot.update(vec![], &build_values(1000, 1500, -1, -1), &settings, 60);
     assert_eq!(read_texts(&snapshot), ["Value 1,200 → 1,500 (+25.0%)"]);
 }
+
+#[test]
+fn a_mute_ends_quietly_once_the_item_is_gone() {
+    let mut snapshot = start_with_an_egg();
+    let mut settings = Settings::default();
+    settings.switch_item(5, false);
+
+    snapshot.update(Vec::new(), &HashMap::new(), &settings, 60);
+    settings.forget_old_mutes(&snapshot);
+    assert!(settings.is_muted(5));
+
+    snapshot.update(Vec::new(), &HashMap::new(), &settings, 60 + WAIT_SECONDS);
+    settings.forget_old_mutes(&snapshot);
+    assert!(!settings.is_muted(5));
+    assert!(snapshot.waiting_alerts.is_empty());
+}

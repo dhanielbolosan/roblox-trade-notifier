@@ -1,28 +1,33 @@
-//! Answers slash commands.
+//! Answers `/menu` and every button in it.
 //!
-//! Discord sends each command as a web request, signed so nobody can fake one.
-//! Each feature describes its own commands. This file registers them with
-//! Discord, passes each one to the right feature, and builds the reply.
-//! Only the bot's owner can use them, and only they see the replies.
+//! Discord sends each command and click as a web request, signed so nobody can
+//! fake one. Each feature builds its own page. This file shows the right one
+//! and passes clicks to the right feature.
+//! Only the bot's owner can use it, and only they see it.
 
 use std::error::Error;
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use worker::{Method, SqlStorage};
-use crate::commands::Reply;
 use crate::database::{load_settings, save_settings};
+use crate::discord::{CONTAINER, USES_COMPONENTS_FLAG};
+use crate::menu::{
+    Action, BLUE, GRAY, HOME, OPEN, SWITCH, build_button, build_divider, build_row, build_section,
+    build_setting, build_switch, build_text,
+};
 use crate::rolimons::ItemValues;
 use crate::{deals, extension, items, trades, web};
 
 const APPLICATIONS_URL: &str = "https://discord.com/api/v10/applications";
 const REGISTERED_COMMANDS: &str = "registered_commands";
-const ERROR_COLOR: u32 = 0xf23f43;
+const MENU_COLOR: u32 = 0x0084dd;
+const COMMAND: u64 = 2;
 const PING: u64 = 1;
 const PONG: u64 = 1;
 const MESSAGE: u64 = 4;
-const SEARCH: u64 = 4;
-const SUGGESTIONS: u64 = 8;
+const UPDATED_MESSAGE: u64 = 7;
+const FORM: u64 = 9;
 const PRIVATE_FLAG: u64 = 1 << 6;
 
 #[derive(Deserialize)]
@@ -63,14 +68,6 @@ pub fn build_pong() -> Value {
     json!({ "type": PONG })
 }
 
-fn error_reply(reason: &str) -> Reply {
-    Reply {
-        title: "That didn't work".to_string(),
-        text: reason.to_string(),
-        color: ERROR_COLOR,
-    }
-}
-
 fn is_owner(interaction: &Value, owner_id: &str) -> bool {
     let server_user = &interaction["member"]["user"]["id"];
     let direct_message_user = &interaction["user"]["id"];
@@ -78,34 +75,105 @@ fn is_owner(interaction: &Value, owner_id: &str) -> bool {
     server_user == owner_id || direct_message_user == owner_id
 }
 
-async fn run_feature_command(
-    command: &Value,
-    database: &SqlStorage,
-    roblox_cookie: Option<&str>,
-    item_values: &ItemValues,
-) -> Result<Reply, Box<dyn Error>> {
-    match command["name"].as_str() {
-        Some(deals::FEATURE) => deals::run_command(command, database, roblox_cookie).await,
-        Some(trades::FEATURE) => trades::run_command(command, database),
-        Some(items::FEATURE) => items::run_command(command, database, item_values),
-        Some(extension::FEATURE) => extension::run_command(command, database),
-        _ => Err("Unknown command".into()),
+fn build_home(database: &SqlStorage) -> Result<Vec<Value>, Box<dyn Error>> {
+    let extension_text = format!("**Extension**\n-# {}", extension::summarize(database)?);
+
+    Ok(vec![
+        build_setting(
+            "Deals",
+            &deals::summarize(database)?,
+            build_switch(deals::is_enabled(database)?, "home:deals:switch"),
+        ),
+        build_section(
+            "**Trades**",
+            build_switch(trades::is_enabled(database)?, "home:trades:switch"),
+        ),
+        build_setting(
+            "Items",
+            &items::summarize(database)?,
+            build_switch(items::is_enabled(database)?, "home:items:switch"),
+        ),
+        build_text(&extension_text),
+        build_divider(),
+        build_row(&[
+            build_button("Deals", BLUE, "deals:menu:open"),
+            build_button("Items", BLUE, "items:menu:open"),
+            build_button("Extension", BLUE, "extension:menu:open"),
+        ]),
+    ])
+}
+
+fn build_page(page: &str, database: &SqlStorage) -> Result<Vec<Value>, Box<dyn Error>> {
+    match page {
+        deals::FEATURE => deals::build_page(database),
+        items::FEATURE => items::build_page(database),
+        extension::FEATURE => extension::build_page(database),
+        _ => build_home(database),
     }
 }
 
-fn suggest(
-    interaction: &Value,
-    owner_id: &str,
-    database: &SqlStorage,
-    item_values: &ItemValues,
-) -> Value {
-    let suggestions = if is_owner(interaction, owner_id) {
-        items::suggest_items(&interaction["data"], database, item_values).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+fn build_form(action: &Action, database: &SqlStorage) -> Result<Option<Value>, Box<dyn Error>> {
+    match action.name.as_str() {
+        "ask_percent" | "ask_budget" => Ok(Some(deals::build_form(&action.name, database)?)),
+        "ask_track" => Ok(Some(items::build_track_form())),
+        _ => Ok(None),
+    }
+}
 
-    json!({ "type": SUGGESTIONS, "data": { "choices": suggestions } })
+async fn run_action(
+    action: &Action,
+    database: &SqlStorage,
+    roblox_cookie: Option<&str>,
+    item_values: &ItemValues,
+) -> Result<Vec<Value>, Box<dyn Error>> {
+    match (action.feature.as_str(), action.name.as_str()) {
+        (_, OPEN) => {}
+        (deals::FEATURE, _) => deals::run_action(action, database, roblox_cookie).await?,
+        (trades::FEATURE, SWITCH) => trades::switch(database)?,
+        (items::FEATURE, _) => return items::run_action(action, database, item_values),
+        (extension::FEATURE, _) => extension::run_action(action, database)?,
+        _ => return Err("Unknown button".into()),
+    }
+
+    Ok(Vec::new())
+}
+
+fn build_menu(kind: u64, parts: &[Value]) -> Value {
+    json!({
+        "type": kind,
+        "data": {
+            "flags": PRIVATE_FLAG | USES_COMPONENTS_FLAG,
+            "components": [{
+                "type": CONTAINER,
+                "accent_color": MENU_COLOR,
+                "components": parts,
+            }],
+        },
+    })
+}
+
+async fn answer_click(
+    interaction: &Value,
+    database: &SqlStorage,
+    roblox_cookie: Option<&str>,
+    item_values: &ItemValues,
+) -> Result<Value, Box<dyn Error>> {
+    let action = Action::read(&interaction["data"]).ok_or("Unknown button")?;
+    if let Some(form) = build_form(&action, database)? {
+        return Ok(json!({ "type": FORM, "data": form }));
+    }
+
+    let extra_parts = run_action(&action, database, roblox_cookie, item_values)
+        .await
+        .unwrap_or_else(|error| vec![build_text(&format!("⚠️ {error}"))]);
+    let mut parts = build_page(&action.page, database)?;
+    parts.extend(extra_parts);
+    if action.page != HOME {
+        let back_button = build_button("Back", GRAY, "home:menu:open");
+        parts.extend([build_divider(), build_row(&[back_button])]);
+    }
+
+    Ok(build_menu(UPDATED_MESSAGE, &parts))
 }
 
 pub async fn answer(
@@ -115,41 +183,25 @@ pub async fn answer(
     roblox_cookie: Option<&str>,
     item_values: &ItemValues,
 ) -> Value {
-    if interaction["type"] == SEARCH {
-        return suggest(interaction, owner_id, database, item_values);
+    if !is_owner(interaction, owner_id) {
+        let refusal = build_text("Only the bot's owner can use this");
+        return build_menu(MESSAGE, &[refusal]);
     }
 
-    let reply = if is_owner(interaction, owner_id) {
-        run_feature_command(&interaction["data"], database, roblox_cookie, item_values)
-            .await
-            .unwrap_or_else(|error| error_reply(&error.to_string()))
+    let answer = if interaction["type"] == COMMAND {
+        build_home(database).map(|parts| build_menu(MESSAGE, &parts))
     } else {
-        error_reply("Only the bot's owner can use this")
+        answer_click(interaction, database, roblox_cookie, item_values).await
     };
 
-    json!({
-        "type": MESSAGE,
-        "data": {
-            "flags": PRIVATE_FLAG,
-            "embeds": [{
-                "title": reply.title,
-                "description": reply.text,
-                "color": reply.color,
-            }],
-        },
-    })
+    answer.unwrap_or_else(|error| build_menu(MESSAGE, &[build_text(&format!("⚠️ {error}"))]))
 }
 
 pub async fn register_commands(
     database: &SqlStorage,
     bot_token: &str,
 ) -> Result<(), Box<dyn Error>> {
-    let commands = json!([
-        deals::build_command(),
-        trades::build_command(),
-        items::build_command(),
-        extension::build_command(),
-    ]);
+    let commands = json!([{ "name": "menu", "description": "All your settings" }]);
     let registered_commands: Value = load_settings(database, REGISTERED_COMMANDS)?;
     if commands == registered_commands {
         return Ok(());

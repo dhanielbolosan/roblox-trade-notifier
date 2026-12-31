@@ -1,0 +1,137 @@
+//! Shared pieces for building the `/menu` pages and reading what you clicked.
+//!
+//! Discord sends back the ID of the button you clicked. Ours say which page
+//! to show next, which feature to change, and how, like `home:deals:switch`.
+
+use serde_json::{Value, json};
+use crate::discord::{ACTION_ROW, BUTTON, TEXT};
+
+const SELECT: u8 = 3;
+const TEXT_INPUT: u8 = 4;
+const SECTION: u8 = 9;
+const DIVIDER: u8 = 14;
+const LABEL: u8 = 18;
+const SHORT_INPUT: u8 = 1;
+
+pub const BLUE: u8 = 1;
+pub const GRAY: u8 = 2;
+pub const GREEN: u8 = 3;
+pub const MAX_OPTIONS: usize = 25;
+pub const HOME: &str = "home";
+pub const OPEN: &str = "open";
+pub const SWITCH: &str = "switch";
+
+#[derive(Debug, PartialEq)]
+pub struct Action {
+    pub page: String,
+    pub feature: String,
+    pub name: String,
+    pub argument: String,
+    pub values: Vec<String>,
+}
+
+pub struct SelectOption {
+    pub label: String,
+    pub value: String,
+    pub is_chosen: bool,
+}
+
+fn read_values(data: &Value) -> Vec<String> {
+    let form_fields = data["components"].as_array().into_iter().flatten();
+    let form_values = form_fields.map(|field| &field["component"]["value"]);
+    let chosen_options = data["values"].as_array().into_iter().flatten();
+
+    chosen_options
+        .chain(form_values)
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
+}
+
+impl Action {
+    pub fn read(data: &Value) -> Option<Action> {
+        let mut id_parts = data["custom_id"].as_str()?.split(':').map(str::to_string);
+
+        Some(Action {
+            page: id_parts.next()?,
+            feature: id_parts.next()?,
+            name: id_parts.next()?,
+            argument: id_parts.next().unwrap_or_default(),
+            values: read_values(data),
+        })
+    }
+}
+
+pub fn build_text(text: &str) -> Value {
+    json!({ "type": TEXT, "content": text })
+}
+
+pub fn build_divider() -> Value {
+    json!({ "type": DIVIDER })
+}
+
+pub fn build_button(label: &str, color: u8, id: &str) -> Value {
+    json!({ "type": BUTTON, "style": color, "label": label, "custom_id": id })
+}
+
+pub fn build_switch(is_on: bool, id: &str) -> Value {
+    if is_on {
+        build_button("On", GREEN, id)
+    } else {
+        build_button("Off", GRAY, id)
+    }
+}
+
+pub fn build_row(buttons: &[Value]) -> Value {
+    json!({ "type": ACTION_ROW, "components": buttons })
+}
+
+pub fn build_section(text: &str, button: Value) -> Value {
+    json!({ "type": SECTION, "components": [build_text(text)], "accessory": button })
+}
+
+pub fn build_setting(title: &str, summary: &str, button: Value) -> Value {
+    build_section(&format!("**{title}**\n-# {summary}"), button)
+}
+
+pub fn build_select(id: &str, placeholder: &str, options: &[SelectOption]) -> Value {
+    let choices: Vec<Value> = options
+        .iter()
+        .map(|option| {
+            json!({ "label": option.label, "value": option.value, "default": option.is_chosen })
+        })
+        .collect();
+
+    build_row(&[json!({
+        "type": SELECT,
+        "custom_id": id,
+        "placeholder": placeholder,
+        "min_values": 0,
+        "max_values": choices.len(),
+        "options": choices,
+    })])
+}
+
+pub fn build_form(id: &str, title: &str, fields: &[(&str, String)]) -> Value {
+    let inputs: Vec<Value> = fields
+        .iter()
+        .enumerate()
+        .map(|(position, (label, value))| {
+            let mut input = json!({
+                "type": TEXT_INPUT,
+                "custom_id": position.to_string(),
+                "style": SHORT_INPUT,
+            });
+            if !value.is_empty() {
+                input["value"] = json!(value);
+            }
+            json!({ "type": LABEL, "label": label, "component": input })
+        })
+        .collect();
+
+    json!({ "custom_id": id, "title": title, "components": inputs })
+}
+
+#[cfg(test)]
+#[path = "tests/menu.rs"]
+mod tests;
