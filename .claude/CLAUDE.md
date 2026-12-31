@@ -23,8 +23,8 @@ Each feature has its own folder in `src/`. Files used by more than one feature s
 
 ## Safety
 
-- Notifications only: never accept, decline, send or buy.
-- Secrets live in `.env`. Never print, log or commit them. The Roblox cookie is only sent to `roblox.com`.
+- Notifications only: never accept, decline, send or buy. The one exception is `src/my_ads/`, which posts your own trade ads on Rolimon's when you ask or turn on auto.
+- Secrets live in `.env`. Never print, log or commit them. The Roblox cookie is only sent to `roblox.com`, and the Rolimon's cookie only to `rolimons.com`.
 
 ## Comments
 

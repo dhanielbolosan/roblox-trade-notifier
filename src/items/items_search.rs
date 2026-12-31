@@ -19,6 +19,17 @@ pub fn read_name(values: &ItemValues, item_id: u64) -> Option<&str> {
     Some(read_text(item_values, NAME_INDEX))
 }
 
+pub fn read_short_name(values: &ItemValues, item_id: u64) -> Option<&str> {
+    let item_values = values.get(&item_id.to_string())?;
+    let short_name = read_text(item_values, SHORT_NAME_INDEX);
+
+    if short_name.is_empty() {
+        read_name(values, item_id)
+    } else {
+        Some(short_name)
+    }
+}
+
 fn find_items(values: &ItemValues, is_match: impl Fn(&str, &str) -> bool) -> Vec<(u64, String)> {
     values
         .iter()

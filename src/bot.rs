@@ -1,4 +1,4 @@
-//! Answers `/menu` and every button in it.
+//! Answers `/menu`, your trade ad commands, and every button in them.
 //!
 //! Discord sends each command and click as a web request, signed so nobody can
 //! fake one. Each feature builds its own page. This file shows the right one
@@ -17,16 +17,18 @@ use crate::menu::{
     build_setting, build_switch, build_text,
 };
 use crate::rolimons::ItemValues;
-use crate::{ads, deals, extension, items, trades, web};
+use crate::{ads, deals, extension, items, my_ads, trades, web};
 
 const APPLICATIONS_URL: &str = "https://discord.com/api/v10/applications";
 const REGISTERED_COMMANDS: &str = "registered_commands";
 const MENU_COLOR: u32 = 0x0084dd;
 const COMMAND: u64 = 2;
+const AUTOCOMPLETE: u64 = 4;
 const PING: u64 = 1;
 const PONG: u64 = 1;
 const MESSAGE: u64 = 4;
 const UPDATED_MESSAGE: u64 = 7;
+const CHOICES: u64 = 8;
 const FORM: u64 = 9;
 const PRIVATE_FLAG: u64 = 1 << 6;
 
@@ -98,31 +100,43 @@ fn build_home(database: &SqlStorage) -> Result<Vec<Value>, Box<dyn Error>> {
             &ads::summarize(database)?,
             build_switch(ads::is_enabled(database)?, "home:ads:switch"),
         ),
+        build_text(&format!("**My ads**\n-# {}", my_ads::summarize(database)?)),
         build_text(&extension_text),
         build_divider(),
         build_row(&[
             build_button("Deals", BLUE, "deals:menu:open"),
             build_button("Items", BLUE, "items:menu:open"),
             build_button("Trade ads", BLUE, "ads:menu:open"),
+            build_button("My ads", BLUE, "my_ads:menu:open"),
             build_button("Extension", BLUE, "extension:menu:open"),
         ]),
     ])
 }
 
-fn build_page(page: &str, database: &SqlStorage) -> Result<Vec<Value>, Box<dyn Error>> {
+fn build_page(
+    page: &str,
+    database: &SqlStorage,
+    item_values: &ItemValues,
+) -> Result<Vec<Value>, Box<dyn Error>> {
     match page {
         deals::FEATURE => deals::build_page(database),
         items::FEATURE => items::build_page(database),
         ads::FEATURE => ads::build_page(database),
+        my_ads::FEATURE => my_ads::build_page(database, item_values),
         extension::FEATURE => extension::build_page(database),
         _ => build_home(database),
     }
 }
 
-fn build_form(action: &Action, database: &SqlStorage) -> Result<Option<Value>, Box<dyn Error>> {
+fn build_form(
+    action: &Action,
+    database: &SqlStorage,
+    item_values: &ItemValues,
+) -> Result<Option<Value>, Box<dyn Error>> {
     match action.name.as_str() {
         "ask_percent" | "ask_budget" => Ok(Some(deals::build_form(&action.name, database)?)),
         "ask_profit" | "ask_max_win" => Ok(Some(ads::build_form(action, database)?)),
+        "ask_ad" | "ask_timer" => Ok(Some(my_ads::build_form(action, database, item_values)?)),
         "ask_track" => Ok(Some(items::build_track_form())),
         _ => Ok(None),
     }
@@ -132,6 +146,7 @@ async fn run_action(
     action: &Action,
     database: &SqlStorage,
     roblox_cookie: Option<&str>,
+    rolimons_account: &my_ads::Account,
     item_values: &ItemValues,
 ) -> Result<Vec<Value>, Box<dyn Error>> {
     match (action.feature.as_str(), action.name.as_str()) {
@@ -140,6 +155,9 @@ async fn run_action(
         (trades::FEATURE, SWITCH) => trades::switch(database)?,
         (items::FEATURE, _) => return items::run_action(action, database, item_values),
         (ads::FEATURE, _) => ads::run_action(action, database)?,
+        (my_ads::FEATURE, _) => {
+            my_ads::run_action(action, database, item_values, rolimons_account).await?;
+        }
         (extension::FEATURE, _) => extension::run_action(action, database)?,
         _ => return Err("Unknown button".into()),
     }
@@ -161,28 +179,63 @@ fn build_menu(kind: u64, parts: &[Value]) -> Value {
     })
 }
 
-async fn answer_click(
+fn read_action(
+    interaction: &Value,
+    database: &SqlStorage,
+    item_values: &ItemValues,
+) -> Result<Action, Box<dyn Error>> {
+    let data = &interaction["data"];
+    if interaction["type"] != COMMAND {
+        return Action::read(data).ok_or("Unknown button".into());
+    }
+    if data["name"] == "menu" {
+        return Action::read(&json!({ "custom_id": "home:menu:open" }))
+            .ok_or("Unknown command".into());
+    }
+
+    my_ads::read_command(data, database, item_values)
+}
+
+async fn answer_action(
     interaction: &Value,
     database: &SqlStorage,
     roblox_cookie: Option<&str>,
+    rolimons_account: &my_ads::Account,
     item_values: &ItemValues,
 ) -> Result<Value, Box<dyn Error>> {
-    let action = Action::read(&interaction["data"]).ok_or("Unknown button")?;
-    if let Some(form) = build_form(&action, database)? {
+    if interaction["type"] == AUTOCOMPLETE {
+        let choices = my_ads::build_choices(&interaction["data"], database, item_values)?;
+        return Ok(json!({ "type": CHOICES, "data": { "choices": choices } }));
+    }
+
+    let action = read_action(interaction, database, item_values)?;
+    if let Some(form) = build_form(&action, database, item_values)? {
         return Ok(json!({ "type": FORM, "data": form }));
     }
 
-    let extra_parts = run_action(&action, database, roblox_cookie, item_values)
-        .await
-        .unwrap_or_else(|error| vec![build_text(&format!("⚠️ {error}"))]);
-    let mut parts = build_page(&action.page, database)?;
+    let extra_parts = run_action(
+        &action,
+        database,
+        roblox_cookie,
+        rolimons_account,
+        item_values,
+    )
+    .await
+    .unwrap_or_else(|error| vec![build_text(&format!("⚠️ {error}"))]);
+    let mut parts = build_page(&action.page, database, item_values)?;
     parts.extend(extra_parts);
     if action.page != HOME {
         let back_button = build_button("Back", GRAY, "home:menu:open");
         parts.extend([build_divider(), build_row(&[back_button])]);
     }
 
-    Ok(build_menu(UPDATED_MESSAGE, &parts))
+    let kind = if interaction["type"] == COMMAND {
+        MESSAGE
+    } else {
+        UPDATED_MESSAGE
+    };
+
+    Ok(build_menu(kind, &parts))
 }
 
 pub async fn answer(
@@ -190,6 +243,7 @@ pub async fn answer(
     owner_id: &str,
     database: &SqlStorage,
     roblox_cookie: Option<&str>,
+    rolimons_account: &my_ads::Account,
     item_values: &ItemValues,
 ) -> Value {
     if !is_owner(interaction, owner_id) {
@@ -197,20 +251,24 @@ pub async fn answer(
         return build_menu(MESSAGE, &[refusal]);
     }
 
-    let answer = if interaction["type"] == COMMAND {
-        build_home(database).map(|parts| build_menu(MESSAGE, &parts))
-    } else {
-        answer_click(interaction, database, roblox_cookie, item_values).await
-    };
-
-    answer.unwrap_or_else(|error| build_menu(MESSAGE, &[build_text(&format!("⚠️ {error}"))]))
+    answer_action(
+        interaction,
+        database,
+        roblox_cookie,
+        rolimons_account,
+        item_values,
+    )
+    .await
+    .unwrap_or_else(|error| build_menu(MESSAGE, &[build_text(&format!("⚠️ {error}"))]))
 }
 
 pub async fn register_commands(
     database: &SqlStorage,
     bot_token: &str,
 ) -> Result<(), Box<dyn Error>> {
-    let commands = json!([{ "name": "menu", "description": "All your settings" }]);
+    let mut commands = my_ads::build_commands();
+    commands.push(json!({ "name": "menu", "description": "All your settings" }));
+    let commands = Value::from(commands);
     let registered_commands: Value = load_settings(database, REGISTERED_COMMANDS)?;
     if commands == registered_commands {
         return Ok(());

@@ -4,8 +4,8 @@
 //! - An alarm goes off every few seconds and checks for deals.
 //! - Discord sends a web request when you use the menu.
 //! - The browser extension sends a web request when a trade changes or an item sells.
-//! - A timer runs every minute. It checks your items and trade ads, and
-//!   restarts a stopped alarm.
+//! - A timer runs every minute. It checks your items and trade ads, posts your
+//!   own ads, and restarts a stopped alarm.
 //!
 //! While deals are off, the alarm stays stopped.
 //!
@@ -24,6 +24,7 @@ mod discord;
 mod extension;
 mod items;
 mod menu;
+mod my_ads;
 mod offer;
 mod picture;
 mod roblox;
@@ -73,6 +74,18 @@ fn read_roblox_cookie(env: &Env) -> Option<String> {
     env.secret("ROBLOX_COOKIE")
         .ok()
         .map(|cookie| cookie.to_string())
+}
+
+fn read_rolimons_account(env: &Env) -> Result<my_ads::Account, Box<dyn Error>> {
+    let rolimons_cookie = env
+        .secret("ROLIMONS_COOKIE")
+        .ok()
+        .map(|cookie| cookie.to_string());
+
+    Ok(my_ads::Account {
+        user_id: env.secret("ROBLOX_USER_ID")?.to_string().parse()?,
+        rolimons_cookie,
+    })
 }
 
 fn build_post(url: &str, body: String) -> worker::Result<Request> {
@@ -127,12 +140,15 @@ impl TradeNotifier {
         let database = self.open_database()?;
         let owner_id = self.env.secret("DISCORD_OWNER_ID")?.to_string();
         let roblox_cookie = read_roblox_cookie(&self.env);
+        let rolimons_account = read_rolimons_account(&self.env)
+            .map_err(|error| worker::Error::RustError(error.to_string()))?;
         let item_values = self.load_item_values().await.unwrap_or_default();
         let answer = bot::answer(
             interaction,
             &owner_id,
             &database,
             roblox_cookie.as_deref(),
+            &rolimons_account,
             &item_values,
         )
         .await;
@@ -208,6 +224,17 @@ impl TradeNotifier {
             .await
     }
 
+    async fn post_my_ads(&self) -> Result<(), Box<dyn Error>> {
+        let database = self.open_database()?;
+        let (_, bark) = self.build_senders()?;
+        let rolimons_account = read_rolimons_account(&self.env)?;
+        let item_values = self.load_item_values().await?;
+
+        my_ads::Poster::new(&database, &rolimons_account)
+            .check(&item_values, &bark)
+            .await
+    }
+
     fn answer_alert(&self, result: Result<(), Box<dyn Error>>) -> worker::Result<Response> {
         match result {
             Ok(()) => Response::ok("Sent"),
@@ -259,6 +286,9 @@ impl TradeNotifier {
         // This uses your last item list when the check above fails.
         if let Err(error) = self.check_ads().await {
             console_error!("Couldn't check trade ads: {error}");
+        }
+        if let Err(error) = self.post_my_ads().await {
+            console_error!("Couldn't post your trade ads: {error}");
         }
         self.restart_alarm()
             .await

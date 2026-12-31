@@ -17,6 +17,7 @@ const MAX_BUTTONS_PER_ROW: usize = 5;
 pub const BLUE: u8 = 1;
 pub const GRAY: u8 = 2;
 pub const GREEN: u8 = 3;
+pub const RED: u8 = 4;
 pub const MAX_OPTIONS: usize = 25;
 pub const HOME: &str = "home";
 pub const OPEN: &str = "open";
@@ -29,6 +30,7 @@ pub struct Action {
     pub name: String,
     pub argument: String,
     pub values: Vec<String>,
+    pub fields: Vec<Vec<String>>,
 }
 
 pub struct SelectOption {
@@ -37,20 +39,32 @@ pub struct SelectOption {
     pub is_chosen: bool,
 }
 
-fn read_values(data: &Value) -> Vec<String> {
-    let form_fields = data["components"].as_array().into_iter().flatten();
-    let form_values = form_fields.map(|field| &field["component"]["value"]);
-    let chosen_options = data["values"].as_array().into_iter().flatten();
+fn read_texts(texts: &Value) -> Vec<String> {
+    let listed_texts = texts.as_array().into_iter().flatten();
 
-    chosen_options
-        .chain(form_values)
+    listed_texts
+        .chain([texts])
         .filter_map(Value::as_str)
         .map(str::to_string)
         .collect()
 }
 
+fn read_fields(data: &Value) -> Vec<Vec<String>> {
+    let form_fields = data["components"].as_array().into_iter().flatten();
+
+    form_fields
+        .map(|field| &field["component"])
+        .map(|component| {
+            [&component["values"], &component["value"]]
+                .map(read_texts)
+                .concat()
+        })
+        .collect()
+}
+
 impl Action {
     pub fn read(data: &Value) -> Option<Action> {
+        let fields = read_fields(data);
         let mut id_parts = data["custom_id"].as_str()?.split(':').map(str::to_string);
 
         Some(Action {
@@ -58,7 +72,8 @@ impl Action {
             feature: id_parts.next()?,
             name: id_parts.next()?,
             argument: id_parts.next().unwrap_or_default(),
-            values: read_values(data),
+            values: [read_texts(&data["values"]), fields.concat()].concat(),
+            fields,
         })
     }
 }
@@ -103,13 +118,17 @@ pub fn build_setting(title: &str, summary: &str, button: Value) -> Value {
     build_section(&format!("**{title}**\n-# {summary}"), button)
 }
 
-pub fn build_select(id: &str, placeholder: &str, options: &[SelectOption]) -> Value {
-    let choices: Vec<Value> = options
+fn build_options(options: &[SelectOption]) -> Vec<Value> {
+    options
         .iter()
         .map(|option| {
             json!({ "label": option.label, "value": option.value, "default": option.is_chosen })
         })
-        .collect();
+        .collect()
+}
+
+pub fn build_select(id: &str, placeholder: &str, options: &[SelectOption]) -> Value {
+    let choices = build_options(options);
 
     build_row(&[json!({
         "type": SELECT,
@@ -139,24 +158,56 @@ pub fn build_item_select<'names>(
     build_select(id, placeholder, &options)
 }
 
+fn build_label(label: &str, component: Value) -> Value {
+    json!({ "type": LABEL, "label": label, "component": component })
+}
+
+pub fn build_form_text(label: &str, id: &str, text: &str, is_required: bool) -> Value {
+    let mut input = json!({
+        "type": TEXT_INPUT,
+        "custom_id": id,
+        "style": SHORT_INPUT,
+        "required": is_required,
+    });
+    if !text.is_empty() {
+        input["value"] = json!(text);
+    }
+
+    build_label(label, input)
+}
+
+pub fn build_form_select(
+    label: &str,
+    id: &str,
+    options: &[SelectOption],
+    min_choices: usize,
+    max_choices: usize,
+) -> Value {
+    build_label(
+        label,
+        json!({
+            "type": SELECT,
+            "custom_id": id,
+            "required": min_choices > 0,
+            "min_values": min_choices,
+            "max_values": max_choices.min(options.len()),
+            "options": build_options(options),
+        }),
+    )
+}
+
+pub fn build_window(id: &str, title: &str, fields: &[Value]) -> Value {
+    json!({ "custom_id": id, "title": title, "components": fields })
+}
+
 pub fn build_form(id: &str, title: &str, fields: &[(&str, String)]) -> Value {
     let inputs: Vec<Value> = fields
         .iter()
         .enumerate()
-        .map(|(position, (label, value))| {
-            let mut input = json!({
-                "type": TEXT_INPUT,
-                "custom_id": position.to_string(),
-                "style": SHORT_INPUT,
-            });
-            if !value.is_empty() {
-                input["value"] = json!(value);
-            }
-            json!({ "type": LABEL, "label": label, "component": input })
-        })
+        .map(|(position, (label, text))| build_form_text(label, &position.to_string(), text, true))
         .collect();
 
-    json!({ "custom_id": id, "title": title, "components": inputs })
+    build_window(id, title, &inputs)
 }
 
 #[cfg(test)]
