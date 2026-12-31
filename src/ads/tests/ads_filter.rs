@@ -15,6 +15,7 @@ const HORN: u64 = 10;
 const CAP: u64 = 11;
 const GEM: u64 = 12;
 const CHEAPER_GEM: u64 = 13;
+const FEDORA: u64 = 14;
 
 fn build_values() -> ItemValues {
     serde_json::from_str(
@@ -31,7 +32,8 @@ fn build_values() -> ItemValues {
             "10": ["Horn", "", 42000, 42500, 42500, 4, 2, -1, -1, -1, 1],
             "11": ["Cap", "", 40000, 40200, 40200, 4, 2, -1, -1, -1, 1],
             "12": ["Gem", "", 9900, 10000, 10000, 4, 2, -1, -1, -1, 1],
-            "13": ["Cheaper Gem", "", 9500, 9500, 9500, 4, 2, -1, -1, -1, 1]
+            "13": ["Cheaper Gem", "", 9500, 9500, 9500, 4, 2, -1, -1, -1, 1],
+            "14": ["Fedora", "", 13000, 14000, 14000, 4, 2, -1, -1, -1, 1]
         }"#,
     )
     .unwrap()
@@ -132,6 +134,12 @@ fn tells_any_of_these_from_all_of_these() {
 
     assert!(find(&[SMALL, SMALL, SMALL, TINY], 9_000, &[EARS, BAR], &[]).is_none());
     assert!(find(&[OTHER_EARS, SMALL, SMALL, SMALL], 0, &[EARS, EARS], &[]).is_none());
+}
+
+#[test]
+fn a_tie_means_they_want_all_of_these() {
+    assert!(find(&[CROWN], 0, &[EARS], &[]).is_some());
+    assert!(find(&[CROWN], 0, &[EARS, FEDORA], &[]).is_none());
 }
 
 #[test]

@@ -8,6 +8,7 @@
 //!    don't lose too much.
 //! 4. Otherwise you make at least the profit you set for what you give.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use serde_json::Value;
 use super::ads_feed::{AdSide, TradeAd};
@@ -100,7 +101,8 @@ fn list_mixes(item_count: usize) -> impl Iterator<Item = Vec<usize>> {
 }
 
 // They often list items they would take any of. The mix worth the closest to
-// their offer is most likely what they really want.
+// their offer is most likely what they really want. In a tie they want more
+// items, because people ask for too much more often than they offer too much.
 fn find_likely_mix(
     asked_items: &[OfferItem],
     is_yours: &[bool],
@@ -114,7 +116,11 @@ fn find_likely_mix(
                 .map(|position| asked_items[*position].value)
                 .sum();
             let needs_others = mix.iter().any(|position| !is_yours[*position]);
-            ((offered_value - mix_value).abs(), needs_others, mix_value)
+            (
+                (offered_value - mix_value).abs(),
+                Reverse(mix_value),
+                needs_others,
+            )
         })
 }
 
