@@ -2,19 +2,18 @@
 //!
 //! Your phone is told first through Bark. Discord gets the full card as a log.
 
-use std::collections::HashMap;
 use std::error::Error;
 use serde::Deserialize;
 use worker::{Date, DateInit, SqlStorage, console_error, console_log};
-use super::trades_card::{HEADSHOT, TradeCard, draw_trade_card, image_name};
 use super::trades_details::TradeDetails;
-use super::trades_message::{TradeAlert, TradeMessage, build_message, describe_values};
-use super::trades_offer::{Offer, find_gain, robux_after_tax};
+use super::trades_message::{TradeAlert, TradeMessage, build_message, describe_trade};
+use super::trades_offer::read_offer;
 use super::trades_store::TradeStore;
 use crate::bark::{Bark, Notification};
 use crate::discord::Webhook;
-use crate::roblox;
+use crate::offer::{find_gain, robux_after_tax};
 use crate::rolimons::fetch_item_values;
+use crate::trade_card::{TradeCard, draw_trade_card, fetch_images};
 
 const DISCORD_URL: &str = "https://discord.com/app";
 
@@ -59,36 +58,6 @@ pub struct Notifier<'database> {
     bark: Bark,
 }
 
-async fn fetch_images(
-    partner_id: u64,
-    offers: [&Offer; 2],
-) -> Result<HashMap<String, Vec<u8>>, Box<dyn Error>> {
-    let mut images = HashMap::new();
-    images.insert(
-        HEADSHOT.to_string(),
-        roblox::fetch_headshot(partner_id).await.unwrap_or_default(),
-    );
-
-    for is_bundle in [false, true] {
-        let items = offers
-            .iter()
-            .flat_map(|offer| &offer.items)
-            .filter(|item| item.is_bundle == is_bundle);
-        let item_names: HashMap<u64, String> =
-            items.map(|item| (item.id, image_name(item))).collect();
-        let item_ids: Vec<u64> = item_names.keys().copied().collect();
-
-        let mut thumbnails = roblox::fetch_small_thumbnails(&item_ids, is_bundle)
-            .await
-            .unwrap_or_default();
-        for (item_id, name) in item_names {
-            images.insert(name, thumbnails.remove(&item_id).unwrap_or_default());
-        }
-    }
-
-    Ok(images)
-}
-
 impl Notifier<'_> {
     pub fn new(database: &SqlStorage, webhook: Webhook, bark: Bark) -> Notifier<'_> {
         Notifier {
@@ -108,7 +77,7 @@ impl Notifier<'_> {
         self.bark
             .send(&Notification {
                 title: &message.alert.title(),
-                text: &describe_values(message),
+                text: &describe_trade(message),
                 link: &channel_url,
             })
             .await
@@ -126,8 +95,8 @@ impl Notifier<'_> {
         let values = fetch_item_values().await?;
         let (give, get) = report.details.offers(partner_id);
         let username = get.user.name.clone();
-        let give = Offer::read(give, &values, give.robux).ok_or("Roblox sent an unknown item")?;
-        let get = Offer::read(get, &values, robux_after_tax(get.robux))
+        let give = read_offer(give, &values, give.robux).ok_or("Roblox sent an unknown item")?;
+        let get = read_offer(get, &values, robux_after_tax(get.robux))
             .ok_or("Roblox sent an unknown item")?;
         let message = TradeMessage {
             alert,
@@ -150,10 +119,12 @@ impl Notifier<'_> {
 
         let images = fetch_images(partner_id, [&give, &get]).await?;
         let card = TradeCard {
-            alert,
+            label: alert.label(),
+            label_color: alert.color(),
             username: &username,
             give: &give,
             get: &get,
+            is_get_first: false,
         };
         let picture = draw_trade_card(&card, images)?;
         self.webhook

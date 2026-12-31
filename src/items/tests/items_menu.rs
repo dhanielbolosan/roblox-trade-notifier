@@ -11,6 +11,7 @@ fn build_snapshot() -> Snapshot {
         item_id,
         name: name.to_string(),
         rap: 300,
+        is_on_hold: false,
     };
     let details = ItemDetails {
         rap: 12773,

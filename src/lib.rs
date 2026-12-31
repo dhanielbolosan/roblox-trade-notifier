@@ -4,7 +4,8 @@
 //! - An alarm goes off every few seconds and checks for deals.
 //! - Discord sends a web request when you use the menu.
 //! - The browser extension sends a web request when a trade changes or an item sells.
-//! - A timer runs every minute. It checks your items and restarts a stopped alarm.
+//! - A timer runs every minute. It checks your items and trade ads, and
+//!   restarts a stopped alarm.
 //!
 //! While deals are off, the alarm stays stopped.
 //!
@@ -14,6 +15,7 @@
 //! - `&` lends a value to a function, and `&mut` lets the function change it.
 //! - `async` and `.await` let the program wait for the internet without blocking.
 
+mod ads;
 mod bark;
 mod bot;
 mod database;
@@ -22,9 +24,11 @@ mod discord;
 mod extension;
 mod items;
 mod menu;
+mod offer;
 mod picture;
 mod roblox;
 mod rolimons;
+mod trade_card;
 mod trades;
 mod web;
 
@@ -194,6 +198,16 @@ impl TradeNotifier {
         Ok(())
     }
 
+    async fn check_ads(&self) -> Result<(), Box<dyn Error>> {
+        let database = self.open_database()?;
+        let (webhook, bark) = self.build_senders()?;
+        let item_values = self.load_item_values().await?;
+
+        ads::Notifier::new(&database, webhook, bark)
+            .check(&item_values)
+            .await
+    }
+
     fn answer_alert(&self, result: Result<(), Box<dyn Error>>) -> worker::Result<Response> {
         match result {
             Ok(()) => Response::ok("Sent"),
@@ -241,6 +255,10 @@ impl TradeNotifier {
     async fn wake_up(&self) -> worker::Result<Response> {
         if let Err(error) = self.check_items().await {
             console_error!("Couldn't check your items: {error}");
+        }
+        // This uses your last item list when the check above fails.
+        if let Err(error) = self.check_ads().await {
+            console_error!("Couldn't check trade ads: {error}");
         }
         self.restart_alarm()
             .await

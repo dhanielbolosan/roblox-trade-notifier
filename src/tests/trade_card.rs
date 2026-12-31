@@ -1,6 +1,7 @@
-//! Tests for `trades_card.rs`. Run them with `cargo test`.
+//! Tests for `trade_card.rs`. Run them with `cargo test`.
 
 use super::*;
+use crate::offer::ReplacedItem;
 use crate::rolimons::Trend;
 
 fn build_item(name: &str) -> OfferItem {
@@ -12,6 +13,10 @@ fn build_item(name: &str) -> OfferItem {
         value: 45000,
         is_projected: true,
         trend: Trend::Other,
+        replaces: Some(ReplacedItem {
+            id: 2,
+            name: "Other Hat".to_string(),
+        }),
     }
 }
 
@@ -44,10 +49,12 @@ fn draws_a_full_trade_with_special_characters() {
         robux_worth: 5600,
     };
     let card = TradeCard {
-        alert: TradeAlert::Countered,
+        label: "Countered",
+        label_color: 0xa16207,
         username: "Some_Player",
         give: &build_offer(1),
         get: &build_offer(4),
+        is_get_first: true,
     };
 
     let picture = draw_trade_card(&card, HashMap::new()).unwrap();

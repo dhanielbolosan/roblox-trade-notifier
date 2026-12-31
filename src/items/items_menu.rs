@@ -10,15 +10,14 @@ use super::items_settings::Settings;
 use super::items_snapshot::Snapshot;
 use crate::database::{load_settings, save_settings};
 use crate::menu::{
-    Action, BLUE, GRAY, MAX_OPTIONS, SWITCH, SelectOption, build_button, build_divider, build_form,
-    build_row, build_section, build_select, build_switch, build_text,
+    Action, BLUE, GRAY, MAX_OPTIONS, SWITCH, build_button, build_divider, build_form,
+    build_item_select, build_row, build_rows, build_section, build_switch, build_text,
 };
 use crate::picture::format_robux;
 use crate::rolimons::ItemValues;
 
 const MAX_TRACKED_ITEMS: usize = 25;
 const MAX_MATCHES: usize = 10;
-const MAX_BUTTONS_PER_ROW: usize = 5;
 
 struct OwnedItem<'snapshot> {
     name: &'snapshot str,
@@ -106,24 +105,6 @@ fn describe_tracked(snapshot: &Snapshot, settings: &Settings) -> String {
         .collect();
 
     lines.join("\n")
-}
-
-fn build_item_select<'names>(
-    id: &str,
-    placeholder: &str,
-    items: impl Iterator<Item = (u64, &'names str)>,
-    is_chosen: impl Fn(u64) -> bool,
-) -> Value {
-    let options: Vec<SelectOption> = items
-        .take(MAX_OPTIONS)
-        .map(|(item_id, name)| SelectOption {
-            label: name.to_string(),
-            value: item_id.to_string(),
-            is_chosen: is_chosen(item_id),
-        })
-        .collect();
-
-    build_select(id, placeholder, &options)
 }
 
 fn list_mutable(snapshot: &Snapshot, settings: &Settings) -> Vec<(u64, String)> {
@@ -215,7 +196,7 @@ fn build_match_buttons(matches: &[(u64, String)]) -> Vec<Value> {
         .map(|(item_id, name)| build_button(name, GRAY, &format!("items:items:track_id:{item_id}")))
         .collect();
 
-    buttons.chunks(MAX_BUTTONS_PER_ROW).map(build_row).collect()
+    build_rows(&buttons)
 }
 
 fn track(

@@ -11,6 +11,7 @@ fn build_copy(id: u64, item_id: u64, name: &str) -> ItemCopy {
         item_id,
         name: name.to_string(),
         rap: 0,
+        is_on_hold: false,
     }
 }
 
@@ -173,4 +174,24 @@ fn a_mute_ends_quietly_once_the_item_is_gone() {
     settings.forget_old_mutes(&snapshot);
     assert!(!settings.is_muted(5));
     assert!(snapshot.waiting_alerts.is_empty());
+}
+
+#[test]
+fn copies_on_hold_are_owned_but_not_tradable() {
+    let mut held_copy = build_copy(2, 5, "Egg");
+    held_copy.is_on_hold = true;
+    let mut held_hat = build_copy(3, 6, "Hat");
+    held_hat.is_on_hold = true;
+    let snapshot = Snapshot {
+        copies: vec![build_copy(1, 5, "Egg"), held_copy, held_hat],
+        ..Snapshot::default()
+    };
+
+    let owned_items = snapshot.list_owned_items(&Settings::default());
+
+    let counts: Vec<(u64, usize)> = owned_items
+        .iter()
+        .map(|item| (item.id, item.tradable_count))
+        .collect();
+    assert_eq!(counts, [(5, 1), (6, 0)]);
 }

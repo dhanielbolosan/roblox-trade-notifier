@@ -1,39 +1,45 @@
-//! Draws the picture shown inside a trade alert.
+//! Draws the picture of a trade, for trade alerts and trade ads.
 //!
 //! The designs are in `assets/`: `trade-card.svg` is the whole card,
-//! `trade-row.svg` is one side of the trade, and `trade-item.svg` is one item.
+//! `trade-row.svg` is one side of the trade, `trade-item.svg` is one item, and
+//! `trade-swap.svg` is the small picture of the item that one replaces.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
-use super::trades_message::TradeAlert;
-use super::trades_offer::{Gain, Offer, OfferItem, find_gain, robux_after_tax};
+use crate::offer::{Gain, Offer, OfferItem, find_gain, robux_after_tax};
 use crate::picture::{
     draw_picture, escape_xml, format_robux, shorten_number, shorten_with_decimals, warning_badge,
 };
+use crate::roblox;
 
-const CARD_TEMPLATE: &str = include_str!("../../assets/trade-card.svg");
-const ROW_TEMPLATE: &str = include_str!("../../assets/trade-row.svg");
-const ITEM_TEMPLATE: &str = include_str!("../../assets/trade-item.svg");
+const CARD_TEMPLATE: &str = include_str!("../assets/trade-card.svg");
+const ROW_TEMPLATE: &str = include_str!("../assets/trade-row.svg");
+const ITEM_TEMPLATE: &str = include_str!("../assets/trade-item.svg");
+const SWAP_TEMPLATE: &str = include_str!("../assets/trade-swap.svg");
 const BADGE_PLACEMENT: &str = r#"<svg x="4" y="60" width="22" height="22" "#;
 const GAIN_COLOR: &str = "#23a55a";
 const LOSS_COLOR: &str = "#f4666a";
 const ITEM_SPACING: f64 = 95.5;
 const MAX_NAME_LINE_LENGTH: usize = 14;
 
-pub const HEADSHOT: &str = "headshot";
+const HEADSHOT: &str = "headshot";
+const FIRST_ROW_TOP: usize = 50;
+const SECOND_ROW_TOP: usize = 225;
 
 pub struct TradeCard<'trade> {
-    pub alert: TradeAlert,
+    pub label: &'trade str,
+    pub label_color: u32,
     pub username: &'trade str,
     pub give: &'trade Offer,
     pub get: &'trade Offer,
+    pub is_get_first: bool,
 }
 
-pub fn image_name(item: &OfferItem) -> String {
-    format!("{}-{}", item.is_bundle, item.id)
+fn image_name(item_id: u64, is_bundle: bool) -> String {
+    format!("{is_bundle}-{item_id}")
 }
 
-pub fn describe_gain(gain: &Gain) -> String {
+fn describe_gain(gain: &Gain) -> String {
     let sign = if gain.robux < 0 { "-" } else { "+" };
 
     format!(
@@ -75,10 +81,15 @@ fn split_name(name: &str) -> (String, String) {
 fn fill_item(position: usize, item: &OfferItem) -> String {
     let (first_name_line, second_name_line) = split_name(&item.name);
     let left = position as f64 * ITEM_SPACING;
+    let swap = match &item.replaces {
+        Some(replaced) => SWAP_TEMPLATE.replace("{image}", &image_name(replaced.id, false)),
+        None => String::new(),
+    };
 
     ITEM_TEMPLATE
         .replace("{left}", &left.to_string())
-        .replace("{image}", &image_name(item))
+        .replace("{image}", &image_name(item.id, item.is_bundle))
+        .replace("{swap}", &swap)
         .replace(
             "{warning}",
             &warning_badge(item.is_projected, item.trend, BADGE_PLACEMENT),
@@ -117,6 +128,44 @@ fn fill_row(top: usize, label: &str, offer: &Offer, is_taxed: bool) -> String {
         .replace("{items}", &items)
 }
 
+pub async fn fetch_images(
+    partner_id: u64,
+    offers: [&Offer; 2],
+) -> Result<HashMap<String, Vec<u8>>, Box<dyn Error>> {
+    let mut images = HashMap::new();
+    images.insert(
+        HEADSHOT.to_string(),
+        roblox::fetch_headshot(partner_id).await.unwrap_or_default(),
+    );
+
+    for is_bundle in [false, true] {
+        let items = offers
+            .iter()
+            .flat_map(|offer| &offer.items)
+            .filter(|item| item.is_bundle == is_bundle);
+        let item_ids: BTreeSet<u64> = items
+            .flat_map(|item| {
+                [
+                    Some(item.id),
+                    item.replaces.as_ref().map(|replaced| replaced.id),
+                ]
+            })
+            .flatten()
+            .collect();
+        let item_ids: Vec<u64> = item_ids.into_iter().collect();
+
+        let mut thumbnails = roblox::fetch_small_thumbnails(&item_ids, is_bundle)
+            .await
+            .unwrap_or_default();
+        for item_id in item_ids {
+            let name = image_name(item_id, is_bundle);
+            images.insert(name, thumbnails.remove(&item_id).unwrap_or_default());
+        }
+    }
+
+    Ok(images)
+}
+
 pub fn draw_trade_card(
     card: &TradeCard,
     images: HashMap<String, Vec<u8>>,
@@ -128,18 +177,24 @@ pub fn draw_trade_card(
         GAIN_COLOR
     };
 
+    let (give_top, get_top) = if card.is_get_first {
+        (SECOND_ROW_TOP, FIRST_ROW_TOP)
+    } else {
+        (FIRST_ROW_TOP, SECOND_ROW_TOP)
+    };
+
     let design = CARD_TEMPLATE
-        .replace("{label}", card.alert.label())
-        .replace("{label_color}", &format!("#{:06x}", card.alert.color()))
+        .replace("{label}", card.label)
+        .replace("{label_color}", &format!("#{:06x}", card.label_color))
         .replace("{gain}", &describe_gain(&gain))
         .replace("{gain_color}", gain_color)
-        .replace("{give}", &fill_row(50, "You give", card.give, false))
-        .replace("{get}", &fill_row(225, "You get", card.get, true))
+        .replace("{give}", &fill_row(give_top, "You give", card.give, false))
+        .replace("{get}", &fill_row(get_top, "You get", card.get, true))
         .replace("{username}", &escape_xml(card.username));
 
     draw_picture(&design, images)
 }
 
 #[cfg(test)]
-#[path = "tests/trades_card.rs"]
+#[path = "tests/trade_card.rs"]
 mod tests;

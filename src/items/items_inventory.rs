@@ -2,21 +2,24 @@
 //!
 //! Roblox's list is always up to date but leaves out items on hold.
 //! Rolimon's list has those but can be hours old. So items missing from
-//! Roblox's list are looked up one by one.
+//! Roblox's list are looked up one by one, and count as on hold.
 //!
 //! Limited faces were turned into heads. Trading the head away leaves the old
 //! face in your inventory, so a face only counts if Rolimon's lists it too.
 
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use worker::{SqlStorage, console_log};
 use super::items_snapshot::{ItemCopy, Snapshot};
+use crate::database::{load_settings, save_settings};
 use crate::web;
 
 const INVENTORY_URL: &str = "https://inventory.roblox.com/v1/users";
 const ANY_TYPE: &str = "";
 const FACE_TYPE: &str = "Face";
 const PLAYER_ITEMS_URL: &str = "https://api.rolimons.com/players/v1/playerassets";
+const SAVED_PLAYER_ITEMS: &str = "player_items";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,7 +50,7 @@ struct OwnedItem {
     instance_id: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PlayerItems {
     player_assets: HashMap<u64, Vec<u64>>,
@@ -70,6 +73,7 @@ async fn fetch_listed_copies(
             item_id: collectible.asset_id,
             name: collectible.name,
             rap: collectible.recent_average_price.unwrap_or_default(),
+            is_on_hold: false,
         }));
 
         match page.next_page_cursor {
@@ -91,6 +95,7 @@ async fn fetch_item_copies(user_id: &str, item_id: u64) -> Result<Vec<ItemCopy>,
             item_id: item.id,
             name: item.name,
             rap: 0,
+            is_on_hold: true,
         })
         .collect())
 }
@@ -136,14 +141,37 @@ fn remove_leftover_faces(
     });
 }
 
+// Rolimon's often refuses because Cloudflare's address is shared with others.
+// The last list it sent still works, because Roblox has the final say on what you own.
+async fn fetch_player_items(
+    database: &SqlStorage,
+    user_id: &str,
+) -> Result<PlayerItems, Box<dyn Error>> {
+    match web::fetch_json(&format!("{PLAYER_ITEMS_URL}/{user_id}"), &[]).await {
+        Ok(player_items) => {
+            save_settings(database, SAVED_PLAYER_ITEMS, &player_items)?;
+            Ok(player_items)
+        }
+        Err(error) => {
+            let player_items: PlayerItems = load_settings(database, SAVED_PLAYER_ITEMS)?;
+            if player_items.player_assets.is_empty() {
+                return Err(error);
+            }
+
+            console_log!("Using the last Rolimon's list: {error}");
+            Ok(player_items)
+        }
+    }
+}
+
 pub async fn fetch_copies(
+    database: &SqlStorage,
     user_id: &str,
     snapshot: &Snapshot,
 ) -> Result<Vec<ItemCopy>, Box<dyn Error>> {
     let mut copies = fetch_listed_copies(user_id, ANY_TYPE).await?;
     let faces = fetch_listed_copies(user_id, FACE_TYPE).await?;
-    let player_items: PlayerItems =
-        web::fetch_json(&format!("{PLAYER_ITEMS_URL}/{user_id}"), &[]).await?;
+    let player_items = fetch_player_items(database, user_id).await?;
 
     for item_id in find_unlisted_items(&copies, snapshot, &player_items) {
         for item_copy in fetch_item_copies(user_id, item_id).await? {

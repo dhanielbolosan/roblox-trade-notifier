@@ -33,6 +33,11 @@ pub const CREATE_TABLES: &str = "
         trade_id TEXT PRIMARY KEY
     );
 
+    CREATE TABLE IF NOT EXISTS ad_alerts (
+        alert_key TEXT PRIMARY KEY,
+        alerted_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS settings (
         feature TEXT PRIMARY KEY,
         options TEXT NOT NULL

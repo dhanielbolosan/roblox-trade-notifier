@@ -12,6 +12,7 @@ const SECTION: u8 = 9;
 const DIVIDER: u8 = 14;
 const LABEL: u8 = 18;
 const SHORT_INPUT: u8 = 1;
+const MAX_BUTTONS_PER_ROW: usize = 5;
 
 pub const BLUE: u8 = 1;
 pub const GRAY: u8 = 2;
@@ -62,6 +63,10 @@ impl Action {
     }
 }
 
+pub fn read_number(text: &str) -> Option<i64> {
+    text.replace([',', ' ', '%'], "").parse().ok()
+}
+
 pub fn build_text(text: &str) -> Value {
     json!({ "type": TEXT, "content": text })
 }
@@ -84,6 +89,10 @@ pub fn build_switch(is_on: bool, id: &str) -> Value {
 
 pub fn build_row(buttons: &[Value]) -> Value {
     json!({ "type": ACTION_ROW, "components": buttons })
+}
+
+pub fn build_rows(buttons: &[Value]) -> Vec<Value> {
+    buttons.chunks(MAX_BUTTONS_PER_ROW).map(build_row).collect()
 }
 
 pub fn build_section(text: &str, button: Value) -> Value {
@@ -110,6 +119,24 @@ pub fn build_select(id: &str, placeholder: &str, options: &[SelectOption]) -> Va
         "max_values": choices.len(),
         "options": choices,
     })])
+}
+
+pub fn build_item_select<'names>(
+    id: &str,
+    placeholder: &str,
+    items: impl Iterator<Item = (u64, &'names str)>,
+    is_chosen: impl Fn(u64) -> bool,
+) -> Value {
+    let options: Vec<SelectOption> = items
+        .take(MAX_OPTIONS)
+        .map(|(item_id, name)| SelectOption {
+            label: name.to_string(),
+            value: item_id.to_string(),
+            is_chosen: is_chosen(item_id),
+        })
+        .collect();
+
+    build_select(id, placeholder, &options)
 }
 
 pub fn build_form(id: &str, title: &str, fields: &[(&str, String)]) -> Value {

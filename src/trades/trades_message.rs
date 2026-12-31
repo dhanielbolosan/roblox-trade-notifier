@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use crate::discord::{PICTURE_URL, build_buttons};
-use crate::picture::shorten_with_decimals;
+use crate::offer::describe_values;
 
 const INBOUND_COLOR: u32 = 0x4752c4;
 const COUNTERED_COLOR: u32 = 0xa16207;
@@ -76,13 +76,8 @@ impl TradeAlert {
     }
 }
 
-pub fn describe_values(message: &TradeMessage) -> String {
-    format!(
-        "{} v {} ({:+.1}%)",
-        shorten_with_decimals(message.give_value),
-        shorten_with_decimals(message.get_value),
-        message.gain_percent
-    )
+pub fn describe_trade(message: &TradeMessage) -> String {
+    describe_values(message.give_value, message.get_value, message.gain_percent)
 }
 
 pub fn build_message(message: &TradeMessage) -> Value {
@@ -97,7 +92,7 @@ pub fn build_message(message: &TradeMessage) -> Value {
 
     // Nobody is mentioned, because a player could be named "everyone".
     json!({
-        "content": format!("{} {}", alert.title(), describe_values(message)),
+        "content": format!("{} {}", alert.title(), describe_trade(message)),
         "allowed_mentions": { "parse": [] },
         "embeds": [{
             "color": alert.color(),

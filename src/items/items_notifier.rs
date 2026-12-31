@@ -92,7 +92,7 @@ impl Notifier<'_> {
 
     pub async fn check(&self, user_id: &str) -> Result<ItemValues, Box<dyn Error>> {
         let old_snapshot = Snapshot::load(self.database)?;
-        let copies = fetch_copies(user_id, &old_snapshot).await?;
+        let copies = fetch_copies(self.database, user_id, &old_snapshot).await?;
         let values = fetch_item_values().await?;
 
         // It's loaded again because a sale could be reported during the requests.

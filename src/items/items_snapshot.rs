@@ -3,12 +3,13 @@
 //! Every check compares the new list with the remembered one. An alert waits
 //! in the snapshot until your phone gets it, so a failure can't lose it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use worker::SqlStorage;
+use super::FEATURE;
 use super::items_settings::Settings;
 use crate::database::{load_settings, save_settings};
 use crate::picture::{format_robux, shorten_with_decimals};
@@ -28,6 +29,16 @@ pub struct ItemCopy {
     pub item_id: u64,
     pub name: String,
     pub rap: i64,
+    // Copies saved before this existed count as tradable.
+    #[serde(default)]
+    pub is_on_hold: bool,
+}
+
+pub struct OwnedItem {
+    pub id: u64,
+    pub name: String,
+    pub tradable_count: usize,
+    pub is_muted: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -133,7 +144,34 @@ fn describe_changes(old: &ItemDetails, new: &ItemDetails) -> Vec<String> {
     changes
 }
 
+pub fn list_owned_items(database: &SqlStorage) -> Result<Vec<OwnedItem>, Box<dyn Error>> {
+    let settings: Settings = load_settings(database, FEATURE)?;
+
+    Ok(Snapshot::load(database)?.list_owned_items(&settings))
+}
+
 impl Snapshot {
+    fn list_owned_items(&self, settings: &Settings) -> Vec<OwnedItem> {
+        let names: BTreeMap<&str, u64> = self
+            .known_copies()
+            .map(|copy| (copy.name.as_str(), copy.item_id))
+            .collect();
+
+        names
+            .into_iter()
+            .map(|(name, item_id)| OwnedItem {
+                id: item_id,
+                name: name.to_string(),
+                tradable_count: self
+                    .copies
+                    .iter()
+                    .filter(|copy| copy.item_id == item_id && !copy.is_on_hold)
+                    .count(),
+                is_muted: settings.is_muted(item_id),
+            })
+            .collect()
+    }
+
     pub fn load(database: &SqlStorage) -> Result<Snapshot, Box<dyn Error>> {
         load_settings(database, SNAPSHOT)
     }

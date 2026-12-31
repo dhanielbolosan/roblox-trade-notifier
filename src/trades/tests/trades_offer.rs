@@ -1,6 +1,8 @@
 //! Tests for `trades_offer.rs`. Run them with `cargo test`.
 
 use super::*;
+use crate::offer::{find_gain, robux_after_tax};
+use crate::rolimons::Trend;
 use crate::trades::trades_details::TradeDetails;
 
 const DETAILS: &str = r#"{
@@ -23,8 +25,8 @@ fn read_offers(partner_id: u64) -> (Offer, Offer) {
     let (give, get) = details.offers(partner_id);
 
     (
-        Offer::read(give, &values, give.robux).unwrap(),
-        Offer::read(get, &values, robux_after_tax(get.robux)).unwrap(),
+        read_offer(give, &values, give.robux).unwrap(),
+        read_offer(get, &values, robux_after_tax(get.robux)).unwrap(),
     )
 }
 

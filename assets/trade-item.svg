@@ -8,4 +8,5 @@
   <text x="16" y="123" font-size="10.500">{rap}</text>
   <use xlink:href="#rolimons" transform="translate(46 114) scale(.16)"/>
   <text x="58" y="123" font-size="10.500">{value}</text>
+  {swap}
 </svg>

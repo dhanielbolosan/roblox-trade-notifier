@@ -8,7 +8,7 @@ use super::deals_settings::{Budget, CompareTo, Settings, read_budget};
 use crate::database::{load_settings, save_settings};
 use crate::menu::{
     Action, GRAY, GREEN, SWITCH, build_button, build_divider, build_form as build_menu_form,
-    build_row, build_section, build_setting, build_switch,
+    build_row, build_section, build_setting, build_switch, read_number,
 };
 use crate::picture::format_robux;
 
@@ -30,10 +30,6 @@ fn describe_budget(settings: &Settings) -> String {
         Budget::Balance => format!("{minimum} Robux to your balance"),
         Budget::Robux(maximum) => format!("{minimum} to {} Robux", format_robux(maximum)),
     }
-}
-
-fn read_number(text: &str) -> Option<i64> {
-    text.replace([',', ' ', '%'], "").parse().ok()
 }
 
 fn read_percent(text: &str) -> Result<i64, Box<dyn Error>> {

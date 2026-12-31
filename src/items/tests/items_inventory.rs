@@ -8,6 +8,7 @@ fn build_copy(id: u64, item_id: u64) -> ItemCopy {
         item_id,
         name: "Hat".to_string(),
         rap: 0,
+        is_on_hold: false,
     }
 }
 

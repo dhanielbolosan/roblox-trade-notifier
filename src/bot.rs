@@ -17,7 +17,7 @@ use crate::menu::{
     build_setting, build_switch, build_text,
 };
 use crate::rolimons::ItemValues;
-use crate::{deals, extension, items, trades, web};
+use crate::{ads, deals, extension, items, trades, web};
 
 const APPLICATIONS_URL: &str = "https://discord.com/api/v10/applications";
 const REGISTERED_COMMANDS: &str = "registered_commands";
@@ -93,11 +93,17 @@ fn build_home(database: &SqlStorage) -> Result<Vec<Value>, Box<dyn Error>> {
             &items::summarize(database)?,
             build_switch(items::is_enabled(database)?, "home:items:switch"),
         ),
+        build_setting(
+            "Trade ads",
+            &ads::summarize(database)?,
+            build_switch(ads::is_enabled(database)?, "home:ads:switch"),
+        ),
         build_text(&extension_text),
         build_divider(),
         build_row(&[
             build_button("Deals", BLUE, "deals:menu:open"),
             build_button("Items", BLUE, "items:menu:open"),
+            build_button("Trade ads", BLUE, "ads:menu:open"),
             build_button("Extension", BLUE, "extension:menu:open"),
         ]),
     ])
@@ -107,6 +113,7 @@ fn build_page(page: &str, database: &SqlStorage) -> Result<Vec<Value>, Box<dyn E
     match page {
         deals::FEATURE => deals::build_page(database),
         items::FEATURE => items::build_page(database),
+        ads::FEATURE => ads::build_page(database),
         extension::FEATURE => extension::build_page(database),
         _ => build_home(database),
     }
@@ -115,6 +122,7 @@ fn build_page(page: &str, database: &SqlStorage) -> Result<Vec<Value>, Box<dyn E
 fn build_form(action: &Action, database: &SqlStorage) -> Result<Option<Value>, Box<dyn Error>> {
     match action.name.as_str() {
         "ask_percent" | "ask_budget" => Ok(Some(deals::build_form(&action.name, database)?)),
+        "ask_profit" | "ask_max_win" => Ok(Some(ads::build_form(action, database)?)),
         "ask_track" => Ok(Some(items::build_track_form())),
         _ => Ok(None),
     }
@@ -131,6 +139,7 @@ async fn run_action(
         (deals::FEATURE, _) => deals::run_action(action, database, roblox_cookie).await?,
         (trades::FEATURE, SWITCH) => trades::switch(database)?,
         (items::FEATURE, _) => return items::run_action(action, database, item_values),
+        (ads::FEATURE, _) => ads::run_action(action, database)?,
         (extension::FEATURE, _) => extension::run_action(action, database)?,
         _ => return Err("Unknown button".into()),
     }
