@@ -1,0 +1,19 @@
+name = "roblox-trade-notifier"
+main = "build/index.js"
+compatibility_date = "2026-12-01"
+
+[build]
+command = "cargo install --quiet worker-build@0.10.0 --root target/tools && target/tools/bin/worker-build --release"
+
+[observability]
+enabled = true
+
+[triggers]
+crons = ["* * * * *"]
+
+[durable_objects]
+bindings = [{ name = "TRADE_NOTIFIER", class_name = "TradeNotifier" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TradeNotifier"]

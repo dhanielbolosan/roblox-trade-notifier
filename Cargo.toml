@@ -1,0 +1,21 @@
+[package]
+name = "roblox-trade-notifier"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ed25519-dalek = "3.0.0"
+resvg = { version = "0.51.0", default-features = false, features = ["text", "raster-images", "fontdb"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+worker = "0.10.0"
+
+[dev-dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+[profile.release]
+lto = true
+codegen-units = 1

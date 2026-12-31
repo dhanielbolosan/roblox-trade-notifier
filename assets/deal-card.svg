@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="{card_height}" viewBox="0 0 400 {card_height}" font-family="Noto Sans" font-weight="700" fill="#f2f3f5">
+  <rect width="400" height="{card_height}" rx="8" fill="#1e1f22"/>
+
+  <text x="14" y="32" font-size="18">{first_name_line}</text>
+  <text x="14" y="56" font-size="18">{second_name_line}</text>
+
+  <svg y="{body_top}" width="400" height="212" overflow="visible">
+    <image x="10" y="0" width="160" height="160" xlink:href="thumbnail"/>
+    {warning}
+
+    <g font-size="13" font-weight="400" fill="#949ba4">
+      <text x="192" y="14">Price</text>
+      <text x="192" y="68">RAP</text>
+      <text x="192" y="122">Value</text>
+    </g>
+
+    <g font-size="21">
+      <text x="217" y="39">{price}</text>
+      <text x="217" y="93">{rap}</text>
+      <text x="217" y="147">{value}</text>
+    </g>
+
+    <g id="robux">
+      <svg x="192" y="22" width="20" height="20" viewBox="0 0 64 64">
+        <path d="M32 4 56 18v28L32 60 8 46V18Z" fill="none" stroke="#7ee2a8" stroke-width="6" stroke-linejoin="round"/>
+        <path fill="#7ee2a8" fill-rule="evenodd" d="M32 15 47 23.500v17L32 49 17 40.500v-17ZM26 26v12h12V26Z"/>
+      </svg>
+    </g>
+    <use xlink:href="#robux" y="54"/>
+    <svg x="192" y="130" width="20" height="20" viewBox="0 0 64 64">
+      <path fill="#0084dd" d="M59.92 23.34 15.16 2v19.21l5.77-2.75 10.23 4.87-16 7.63V46.1L48.53 62 28.05 38.55l31.87-15.2Z"/>
+    </svg>
+
+    <text x="14" y="194" font-size="20" fill="#23a55a">{deal}</text>
+    <text x="386" y="194" font-size="15" font-weight="400" text-anchor="end" fill="#949ba4">{footer}</text>
+  </svg>
+</svg>
